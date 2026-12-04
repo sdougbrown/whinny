@@ -388,6 +388,8 @@ func (s *Server) handle(ctx context.Context, owner string, req rpcRequest) (any,
 			return nil, -32015, "Callback verification failed"
 		}
 		if err := s.replace(func(next map[string]subscription) error {
+			sub.Starts = s.now().UTC()
+			sub.Expires = sub.Starts.Add(ttl)
 			if old, ok := next[sub.ID]; ok {
 				sub.Starts = old.Starts
 			} else if len(next) >= maxSubscriptions {

@@ -246,3 +246,25 @@ func TestRetryDoesNotCrossRegistration(t *testing.T) {
 		t.Fatalf("earlier reply retried against replacement registration: %d calls", calls)
 	}
 }
+
+func TestSubscriptionLeaseStartsAfterVerification(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC()
+	s.now = func() time.Time { return now }
+	s.post = func(_ context.Context, _ subscription, _ string, body, out any) error {
+		now = now.Add(2 * time.Second)
+		data, _ := json.Marshal(map[string]string{"challenge": body.(map[string]string)["challenge"]})
+		return json.Unmarshal(data, out)
+	}
+	p := args(channel, callback)
+	p["ttlMs"] = 1
+	_, res := call(t, s, alice, "events/subscribe", p)
+	if res["error"] != nil || len(s.subs) != 1 {
+		t.Fatalf("subscribe: %v", res)
+	}
+	for _, sub := range s.subs {
+		if sub.Starts != now || !sub.Expires.After(now) {
+			t.Fatal("lease expired during verification")
+		}
+	}
+}
