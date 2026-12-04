@@ -42,6 +42,8 @@ type Deps struct {
 	Link    Link
 	Store   *store.Store
 	Deliver Deliverer
+	// ObserveReply receives distinct replies independently of the room cursor.
+	ObserveReply func(LinkEvent)
 	// Clock is the policy's time source (ambient gate valves). Nil falls
 	// back to Now.
 	Clock wake.Clock
@@ -64,16 +66,19 @@ type Deps struct {
 // daemon is the run-loop state: one connected link, one store, one
 // deliverer.
 type daemon struct {
-	cfg   Config
-	store *store.Store
-	link  Link
-	dlv   Deliverer
-	now   func() time.Time
-	clock wake.Clock
-	gate  *wake.AmbientGate
-	class wake.Classifier
-	hist  *historyCache
-	wait  func(time.Duration)
+	cfg           Config
+	store         *store.Store
+	link          Link
+	dlv           Deliverer
+	observeReply  func(LinkEvent)
+	observed      map[[2]string]bool
+	observedOrder [][2]string
+	now           func() time.Time
+	clock         wake.Clock
+	gate          *wake.AmbientGate
+	class         wake.Classifier
+	hist          *historyCache
+	wait          func(time.Duration)
 	// procMu serializes record handling between the live loop and the
 	// reconnect catch-up goroutine: the cursor dedupe is check-then-act
 	// (GetCursor then SetCursor, with no store-side lock spanning both),
@@ -134,14 +139,15 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}
 
 	d := &daemon{
-		cfg:   cfg,
-		store: deps.Store,
-		dlv:   deps.Deliver,
-		now:   now,
-		clock: clock,
-		gate:  newAmbientGate(cfg),
-		class: classifierClient(cfg),
-		wait:  wait,
+		cfg:          cfg,
+		store:        deps.Store,
+		dlv:          deps.Deliver,
+		observeReply: deps.ObserveReply,
+		now:          now,
+		clock:        clock,
+		gate:         newAmbientGate(cfg),
+		class:        classifierClient(cfg),
+		wait:         wait,
 	}
 
 	// Reconnect catch-up: when the connection drops and reconnects, the
@@ -386,6 +392,22 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 // was enqueued).
 func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool, author string, authorOK bool, authorErr error) (deliveries []sharedHit, flush bool) {
 	m := ev.Msg
+	if d.observeReply != nil && m.ReplyTo != "" && m.From.UserID != d.cfg.Self.UserID &&
+		!ev.FromBot && !ev.LiveEdit && !d.isPeer(m.From.UserID) && m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
+		key := [2]string{ev.RoomID, m.MessageID}
+		if d.observed == nil {
+			d.observed = map[[2]string]bool{}
+		}
+		if !d.observed[key] {
+			if len(d.observedOrder) == 4096 {
+				delete(d.observed, d.observedOrder[0])
+				d.observedOrder = d.observedOrder[1:]
+			}
+			d.observed[key] = true
+			d.observedOrder = append(d.observedOrder, key)
+			d.observeReply(ev)
+		}
+	}
 	// Dedupe against the room cursor: a replayed event (catch-up) or a
 	// duplicate push at or below the cursor is already evaluated. The
 	// SetCursor max-upsert below advances the dedup line for both the
