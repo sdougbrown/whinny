@@ -209,11 +209,13 @@ func TestOversizeSnapshotPreservesReadableState(t *testing.T) {
 	s, config := testServer(t)
 	owner := strings.Repeat("a", 1<<14)
 	s.cfg.Principals[owner] = s.cfg.Principals["alice"]
-	if err := s.replace(func(map[string]subscription) error { return nil }); err != nil {
+	retained := subscription{ID: "kept", Owner: "alice", Filter: filter{channel, thread},
+		Delivery: delivery{"webhook", callback, "secret"}, Expires: time.Now().UTC().Add(time.Hour)}
+	if err := s.replace(func(next map[string]subscription) error { next[retained.ID] = retained; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	err := s.replace(func(next map[string]subscription) error {
-		for i := 0; i < maxSubscriptions; i++ {
+		for i := 0; i < maxSubscriptions-1; i++ {
 			id := time.Unix(int64(i), 0).String()
 			next[id] = subscription{ID: id, Owner: owner, Filter: filter{channel, thread},
 				Delivery: delivery{"webhook", callback, "secret"}, Expires: time.Now().Add(time.Hour)}
@@ -224,7 +226,8 @@ func TestOversizeSnapshotPreservesReadableState(t *testing.T) {
 		t.Fatal("saved an unreadable snapshot")
 	}
 	reopened, err := Open(config, s.path)
-	if err != nil || len(reopened.subs) != 0 || len(s.subs) != 0 {
+	if err != nil || len(reopened.subs) != 1 || len(s.subs) != 1 ||
+		reopened.subs[retained.ID] != retained || s.subs[retained.ID] != retained {
 		t.Fatalf("previous state was not preserved: %v", err)
 	}
 }
@@ -326,6 +329,38 @@ func TestVerificationConcurrencyIsBounded(t *testing.T) {
 	}
 }
 
+func TestRenewalDoesNotInheritExpiredStart(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC()
+	id := stableID("alice", eventName, channel, thread, callback)
+	expires := now.Add(time.Second)
+	s.subs[id] = subscription{ID: id, Owner: "alice", Filter: filter{channel, thread},
+		Delivery: delivery{"webhook", callback, "old"}, Starts: now, Expires: expires}
+	s.post = func(_ context.Context, _ subscription, _ string, body, out any) error {
+		reads := 0
+		s.now = func() time.Time {
+			reads++
+			return expires.Add(time.Duration(2*reads-3) * time.Nanosecond)
+		}
+		data, _ := json.Marshal(map[string]string{"challenge": body.(map[string]string)["challenge"]})
+		return json.Unmarshal(data, out)
+	}
+	_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
+	if res["error"] != nil || s.subs[id].Starts.Before(expires) {
+		t.Fatalf("renewal inherited an expired start: %v", res)
+	}
+}
+
+func TestUnsubscribeAbsentWatchDoesNotRewriteState(t *testing.T) {
+	s, _ := testServer(t)
+	s.path = filepath.Join(t.TempDir(), "missing", "state.json")
+	_, res := call(t, s, alice, "events/unsubscribe", map[string]any{"name": eventName,
+		"arguments": filter{channel, thread}, "delivery": map[string]string{"mode": "webhook", "url": callback}})
+	if res["error"] != nil {
+		t.Fatalf("idempotent unsubscribe attempted persistence: %v", res)
+	}
+}
+
 func TestPosterCancelsOutstandingDNS(t *testing.T) {
 	previous := net.DefaultResolver
 	entered, release := make(chan context.Context, 1), make(chan struct{})
@@ -364,37 +399,5 @@ func TestPosterCancelsOutstandingDNS(t *testing.T) {
 	case <-query.Done():
 	case <-time.After(time.Second):
 		t.Fatal("DNS work outlived cancelled delivery")
-	}
-}
-
-func TestUnsubscribeAbsentWatchDoesNotRewriteState(t *testing.T) {
-	s, _ := testServer(t)
-	s.path = filepath.Join(t.TempDir(), "missing", "state.json")
-	_, res := call(t, s, alice, "events/unsubscribe", map[string]any{"name": eventName,
-		"arguments": filter{channel, thread}, "delivery": map[string]string{"mode": "webhook", "url": callback}})
-	if res["error"] != nil {
-		t.Fatalf("idempotent unsubscribe attempted persistence: %v", res)
-	}
-}
-
-func TestRenewalDoesNotInheritExpiredStart(t *testing.T) {
-	s, _ := testServer(t)
-	now := time.Now().UTC()
-	id := stableID("alice", eventName, channel, thread, callback)
-	expires := now.Add(time.Second)
-	s.subs[id] = subscription{ID: id, Owner: "alice", Filter: filter{channel, thread},
-		Delivery: delivery{"webhook", callback, "old"}, Starts: now, Expires: expires}
-	s.post = func(_ context.Context, _ subscription, _ string, body, out any) error {
-		reads := 0
-		s.now = func() time.Time {
-			reads++
-			return expires.Add(time.Duration(2*reads-3) * time.Nanosecond)
-		}
-		data, _ := json.Marshal(map[string]string{"challenge": body.(map[string]string)["challenge"]})
-		return json.Unmarshal(data, out)
-	}
-	_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
-	if res["error"] != nil || s.subs[id].Starts.Before(expires) {
-		t.Fatalf("renewal inherited an expired start: %v", res)
 	}
 }
