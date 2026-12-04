@@ -42,6 +42,8 @@ type Deps struct {
 	Link    Link
 	Store   *store.Store
 	Deliver Deliverer
+	// ObserveReply is an optional, nonblocking observer after cursor dedupe.
+	ObserveReply func(LinkEvent)
 	// Clock is the policy's time source (ambient gate valves). Nil falls
 	// back to Now.
 	Clock wake.Clock
@@ -64,16 +66,17 @@ type Deps struct {
 // daemon is the run-loop state: one connected link, one store, one
 // deliverer.
 type daemon struct {
-	cfg   Config
-	store *store.Store
-	link  Link
-	dlv   Deliverer
-	now   func() time.Time
-	clock wake.Clock
-	gate  *wake.AmbientGate
-	class wake.Classifier
-	hist  *historyCache
-	wait  func(time.Duration)
+	cfg          Config
+	store        *store.Store
+	link         Link
+	dlv          Deliverer
+	observeReply func(LinkEvent)
+	now          func() time.Time
+	clock        wake.Clock
+	gate         *wake.AmbientGate
+	class        wake.Classifier
+	hist         *historyCache
+	wait         func(time.Duration)
 	// procMu serializes record handling between the live loop and the
 	// reconnect catch-up goroutine: the cursor dedupe is check-then-act
 	// (GetCursor then SetCursor, with no store-side lock spanning both),
@@ -134,14 +137,15 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}
 
 	d := &daemon{
-		cfg:   cfg,
-		store: deps.Store,
-		dlv:   deps.Deliver,
-		now:   now,
-		clock: clock,
-		gate:  newAmbientGate(cfg),
-		class: classifierClient(cfg),
-		wait:  wait,
+		cfg:          cfg,
+		store:        deps.Store,
+		dlv:          deps.Deliver,
+		observeReply: deps.ObserveReply,
+		now:          now,
+		clock:        clock,
+		gate:         newAmbientGate(cfg),
+		class:        classifierClient(cfg),
+		wait:         wait,
 	}
 
 	// Reconnect catch-up: when the connection drops and reconnects, the
@@ -412,6 +416,11 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 		}
 		return nil, false
 	}
+	if d.observeReply != nil && m.ReplyTo != "" && !d.isPeer(m.From.UserID) &&
+		m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
+		d.observeReply(ev)
+	}
+
 	if d.cfg.Mode == ModeShared {
 		return d.handleSharedLocked(ctx, m, ev.ImageURL), false
 	}

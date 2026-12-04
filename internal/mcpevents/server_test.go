@@ -1,0 +1,186 @@
+package mcpevents
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const alice = "alice-test-bearer-xxxxxxxxxxxxxxxx"
+const bob = "bob-test-bearer-xxxxxxxxxxxxxxxxxx"
+const callback = "https://callbacks.example.com/dot"
+const channel = "CTEST1"
+const thread = "1796355293.910489"
+
+func testServer(t *testing.T) (*Server, string) {
+	t.Helper()
+	hash := func(token string) string {
+		h := sha256.Sum256([]byte(token))
+		return hex.EncodeToString(h[:])
+	}
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.json")
+	cfg := Config{CallbackHosts: []string{"callbacks.example.com"}, Principals: map[string]Principal{
+		"alice": {TokenSHA256: hash(alice), Channels: []string{channel}},
+		"bob":   {TokenSHA256: hash(bob), Channels: []string{channel}},
+	}}
+	f, err := os.Create(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.NewEncoder(f).Encode(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(config, filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, config
+}
+
+func call(t *testing.T, s *Server, token, method string, p any) (*httptest.ResponseRecorder, map[string]json.RawMessage) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(data)))
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	result := map[string]json.RawMessage{}
+	if w.Code == http.StatusOK {
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w, result
+}
+
+func args(room, url string) map[string]any {
+	return map[string]any{"name": eventName, "arguments": filter{room, thread},
+		"delivery": delivery{"webhook", url, "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 32))},
+		"cursor":   nil}
+}
+
+func TestSubscriptionLifecycle(t *testing.T) {
+	s, config := testServer(t)
+	now := time.Now().UTC()
+	s.now = func() time.Time { return now }
+	var messages []string
+	var ids []string
+	s.post = func(_ context.Context, sub subscription, id string, body, out any) error {
+		if out != nil {
+			c := body.(map[string]string)
+			if c["type"] != "verification" || c["challenge"] == "" || !strings.HasPrefix(id, "verify_") {
+				t.Fatal("bad challenge")
+			}
+			// The callback echoes only the challenge.
+			b, _ := json.Marshal(map[string]string{"challenge": c["challenge"]})
+			return json.Unmarshal(b, out)
+		}
+		ids = append(ids, id)
+		bodyJSON, _ := json.Marshal(body)
+		messages = append(messages, string(bodyJSON))
+		return nil
+	}
+	w, _ := call(t, s, "invalid", "events/list", nil)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d", w.Code)
+	}
+	_, res := call(t, s, alice, "events/list", nil)
+	if !strings.Contains(string(res["result"]), eventName) {
+		t.Fatalf("discovery: %s", res["result"])
+	}
+	_, res = call(t, s, alice, "events/subscribe", args("COTHER", callback))
+	if res["error"] == nil {
+		t.Fatal("unauthorized room accepted")
+	}
+	_, res = call(t, s, alice, "events/subscribe", args(channel, "https://callbacks.example.com.attacker.test/dot"))
+	if res["error"] == nil {
+		t.Fatal("callback suffix accepted")
+	}
+	readID := func() string {
+		t.Helper()
+		_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
+		var result struct{ ID string }
+		if err := json.Unmarshal(res["result"], &result); err != nil || result.ID == "" {
+			t.Fatalf("subscribe: %s", res["error"])
+		}
+		return result.ID
+	}
+	id := readID()
+	if got := readID(); got != id || len(s.subs) != 1 {
+		t.Fatal("refresh duplicated subscription")
+	}
+	reopened, err := Open(config, s.path)
+	if err != nil || len(reopened.subs) != 1 {
+		t.Fatalf("restart: %v", err)
+	}
+	_, _ = call(t, s, bob, "events/unsubscribe", map[string]any{"name": eventName, "arguments": filter{channel, thread}, "delivery": map[string]string{"mode": "webhook", "url": callback}})
+	if len(s.subs) != 1 {
+		t.Fatal("cross-user unsubscribe removed subscription")
+	}
+	now = now.Add(time.Second)
+	match := Reply{channel, thread, "1796355428.826999", now}
+	s.dispatch(context.Background(), Reply{"COTHER", thread, match.Message, now})
+	s.dispatch(context.Background(), Reply{channel, "1796355293.910490", match.Message, now})
+	s.dispatch(context.Background(), Reply{channel, thread, match.Message, now.Add(-2 * time.Second)})
+	s.dispatch(context.Background(), match)
+	if len(messages) != 1 || !strings.Contains(messages[0], match.Message) || !strings.Contains(messages[0], ids[0]) {
+		t.Fatalf("deliveries %v", messages)
+	}
+	now = now.Add(time.Hour)
+	s.dispatch(context.Background(), match)
+	if len(messages) != 1 {
+		t.Fatal("expired subscription delivered")
+	}
+	_ = readID()
+	_, _ = call(t, s, alice, "events/unsubscribe", map[string]any{"name": eventName, "arguments": filter{channel, thread}, "delivery": map[string]string{"mode": "webhook", "url": callback}})
+	if len(s.subs) != 0 {
+		t.Fatal("unsubscribe did not remove subscription")
+	}
+}
+
+func TestChallengeMustEcho(t *testing.T) {
+	s, _ := testServer(t)
+	s.post = func(context.Context, subscription, string, any, any) error { return nil }
+	_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
+	if !strings.Contains(string(res["error"]), "-32015") || len(s.subs) > 0 {
+		t.Fatalf("accepted wrong challenge: %v", res)
+	}
+}
+
+func TestSignature(t *testing.T) {
+	h := signedHeaders("event", "sub", []byte("test signing key"), []byte(`{"result":true}`), time.Unix(1700000000, 0))
+	if got := h.Get("webhook-signature"); got != "v1,Gk3b4qUD7aA7IkU5b+xzVX9Nj0VMUATO2o9FgFyW/GY=" {
+		t.Fatalf("signature %s", got)
+	}
+	if h.Get("X-MCP-Subscription-Id") != "sub" || h.Get("webhook-id") != "event" {
+		t.Fatal(h)
+	}
+}
+
+func TestPublicAddress(t *testing.T) {
+	for _, ip := range []string{"127.0.0.1", "::1", "::ffff:10.0.0.1", "169.254.169.254", "100.100.100.100", "2001:db8::1", "fc00::1"} {
+		if publicAddress(netip.MustParseAddr(ip)) {
+			t.Fatalf("accepted %s", ip)
+		}
+	}
+	if !publicAddress(netip.MustParseAddr("8.8.8.8")) {
+		t.Fatal("public address rejected")
+	}
+}

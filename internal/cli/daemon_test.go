@@ -3,10 +3,17 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/daemon"
@@ -362,5 +369,86 @@ func TestDaemonHandlerWiring(t *testing.T) {
 	}
 	if gotDeps.Deliver == nil {
 		t.Error("deps deliverer not wired")
+	}
+}
+
+func TestDaemonMCPEventsEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const token = "mcp-cli-test-token-xxxxxxxxxxxxxxxx"
+	hash := sha256.Sum256([]byte(token))
+	config := filepath.Join(dir, "mcp.json")
+	data := `{"callback_hosts":["callbacks.example.com"],"principals":{"tester":{"token_sha256":"` + hex.EncodeToString(hash[:]) + `","channels":["CTEST1"]}}}`
+	if err := os.WriteFile(config, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"SLACK_BOT_TOKEN": "xoxb-test", "SLACK_APP_TOKEN": "xapp-test",
+		"WHINNY_MCP_CONFIG": config, "WHINNY_MCP_STATE": filepath.Join(dir, "subscriptions.json"),
+		"WHINNY_MCP_LISTEN": addr,
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	d := Deps{Store: st, Env: func(k string) string { return env[k] },
+		RunDaemon: func(ctx context.Context, cfg daemon.Config, deps daemon.Deps) error {
+			if cfg.Transport != daemon.TransportSlack || deps.ObserveReply == nil {
+				t.Fatal("Slack reply observer was not wired")
+			}
+			for _, tc := range []struct {
+				token, origin string
+				status        int
+			}{
+				{"invalid", "", http.StatusUnauthorized},
+				{token, "https://example.com", http.StatusForbidden},
+				{token, "", http.StatusOK},
+			} {
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mcp",
+					strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"events/list"}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+				req.Header.Set("Origin", tc.origin)
+				res, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(res.Body)
+				res.Body.Close()
+				if err != nil || res.StatusCode != tc.status {
+					t.Fatalf("endpoint status %d, want %d; read error %v", res.StatusCode, tc.status, err)
+				}
+				if tc.status == http.StatusOK {
+					var rpc struct {
+						Result struct {
+							Events []struct{ Name string }
+						}
+					}
+					if err := json.Unmarshal(body, &rpc); err != nil || len(rpc.Result.Events) != 1 || rpc.Result.Events[0].Name != "thread.reply" {
+						t.Fatalf("discovery response: %s; error %v", body, err)
+					}
+				}
+			}
+			return nil
+		},
+	}
+	inv := testInvocation(map[string]string{"transport": "slack", "mode": "shared", "deliver": "feed"})
+	if err := DaemonHandler(d)(context.Background(), inv, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := client.Post("http://"+addr+"/mcp", "application/json", strings.NewReader(`{}`)); err == nil {
+		res.Body.Close()
+		t.Fatal("MCP listener stayed open after daemon exit")
 	}
 }
