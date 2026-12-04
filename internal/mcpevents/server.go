@@ -47,12 +47,13 @@ type delivery struct {
 	Secret string `json:"secret"`
 }
 type subscription struct {
-	ID       string
-	Owner    string
-	Filter   filter
-	Delivery delivery
-	Starts   time.Time
-	Expires  time.Time
+	ID         string
+	Generation string
+	Owner      string
+	Filter     filter
+	Delivery   delivery
+	Starts     time.Time
+	Expires    time.Time
 }
 
 // Reply is deliberately metadata only. Subscribers use their own Slack
@@ -229,22 +230,22 @@ func (s *Server) Run(ctx context.Context) {
 
 func (s *Server) dispatch(ctx context.Context, e Reply) {
 	s.mu.Lock()
-	var ids []string
-	for id, sub := range s.subs {
+	var pending []subscription
+	for _, sub := range s.subs {
 		if sub.Filter == (filter{e.Channel, e.Thread}) && !e.Time.Before(sub.Starts) &&
 			s.now().Before(sub.Expires) && s.allowed(sub.Owner, e.Channel) && s.validCallback(sub.Delivery.URL) {
-			ids = append(ids, id)
+			pending = append(pending, sub)
 		}
 	}
 	s.mu.Unlock()
 	id := stableID(eventName, e.Channel, e.Thread, e.Message)
 	body := map[string]any{"eventId": id, "name": eventName, "timestamp": e.Time.UTC(), "data": e, "cursor": nil}
-	for _, subID := range ids {
+	for _, expected := range pending {
 		for attempt := 0; attempt < 2; attempt++ {
 			s.mu.Lock()
-			sub, ok := s.subs[subID]
+			sub, ok := s.subs[expected.ID]
 			s.mu.Unlock()
-			if ctx.Err() != nil || !ok || !s.now().Before(sub.Expires) {
+			if ctx.Err() != nil || !ok || sub != expected || e.Time.Before(sub.Starts) || !s.now().Before(sub.Expires) {
 				break
 			}
 			err := s.post(ctx, sub, id, body, nil)
@@ -378,7 +379,7 @@ func (s *Server) handle(ctx context.Context, owner string, req rpcRequest) (any,
 		}
 		now := s.now().UTC()
 		sub := subscription{ID: stableID(owner, p.Name, p.Arguments.Channel, p.Arguments.Thread, p.Delivery.URL),
-			Owner: owner, Filter: p.Arguments, Delivery: p.Delivery, Starts: now, Expires: now.Add(ttl)}
+			Owner: owner, Generation: randomID(), Filter: p.Arguments, Delivery: p.Delivery, Starts: now, Expires: now.Add(ttl)}
 		challenge := randomID()
 		var echo struct {
 			Challenge string `json:"challenge"`

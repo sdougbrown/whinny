@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -223,5 +224,25 @@ func TestOversizeSnapshotPreservesReadableState(t *testing.T) {
 	reopened, err := Open(config, s.path)
 	if err != nil || len(reopened.subs) != 0 || len(s.subs) != 0 {
 		t.Fatalf("previous state was not preserved: %v", err)
+	}
+}
+
+func TestRetryDoesNotCrossRegistration(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC()
+	sub := subscription{ID: "watch", Owner: "alice", Filter: filter{channel, thread},
+		Delivery: delivery{"webhook", callback, "old"}, Starts: now.Add(-time.Second), Expires: now.Add(time.Hour)}
+	s.subs[sub.ID] = sub
+	calls := 0
+	s.post = func(context.Context, subscription, string, any, any) error {
+		calls++
+		sub.Starts = now.Add(time.Second)
+		sub.Delivery.Secret = "new"
+		s.subs[sub.ID] = sub
+		return errors.New("retry")
+	}
+	s.dispatch(context.Background(), Reply{channel, thread, "1796355428.826999", now})
+	if calls != 1 {
+		t.Fatalf("earlier reply retried against replacement registration: %d calls", calls)
 	}
 }
