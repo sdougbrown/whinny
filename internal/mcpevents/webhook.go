@@ -96,6 +96,27 @@ func publicAddress(addr netip.Addr) bool {
 	return ip.Is4() || netip.MustParsePrefix("2000::/3").Contains(ip)
 }
 
+// callbackRequest builds the signed POST the webhook transport sends for
+// one delivery: it resolves the signing key, marshals the payload, and
+// sets the verification (webhook-id, webhook-timestamp,
+// webhook-signature) and identity (X-MCP-Subscription-Id) headers.
+func callbackRequest(ctx context.Context, sub subscription, id string, payload any) (*http.Request, error) {
+	key, err := signingKey(sub.Delivery.Secret)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.Delivery.URL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header = signedHeaders(id, sub.ID, key, body, time.Now())
+	return req, nil
+}
+
 func makePoster() func(context.Context, subscription, string, any, any) error {
 	return func(ctx context.Context, sub subscription, id string, payload, out any) error {
 		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -150,19 +171,10 @@ func makePoster() func(context.Context, subscription, string, any, any) error {
 				DisableKeepAlives: true,
 			},
 		}
-		key, err := signingKey(sub.Delivery.Secret)
+		req, err := callbackRequest(ctx, sub, id, payload)
 		if err != nil {
 			return err
 		}
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.Delivery.URL, bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		req.Header = signedHeaders(id, sub.ID, key, body, time.Now())
 		res, err := client.Do(req)
 		if err != nil {
 			return err

@@ -17,7 +17,9 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/daemon"
+	"github.com/sdougbrown/whinny/internal/mcpevents"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/wake"
 )
 
 func testInvocation(flags map[string]string) clicontract.Invocation {
@@ -450,5 +452,127 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 	if res, err := client.Post("http://"+addr+"/mcp", "application/json", strings.NewReader(`{}`)); err == nil {
 		res.Body.Close()
 		t.Fatal("MCP listener stayed open after daemon exit")
+	}
+}
+
+// TestObservedReply pins the link-event-to-reply mapping the daemon's
+// ObserveReply closure delegates to: a valid Slack ts maps to the reply
+// the bridge observes, and an empty or unparseable message id does not.
+func TestObservedReply(t *testing.T) {
+	t.Run("a real reply maps to the observed reply", func(t *testing.T) {
+		ev := daemon.LinkEvent{
+			RoomID: "C1",
+			Msg: wake.Msg{
+				MessageID: "1700000000.000400",
+				ReplyTo:   "1700000000.000050",
+			},
+		}
+		got, ok := observedReply(ev)
+		if !ok {
+			t.Fatal("ok = false, want true")
+		}
+		want := mcpevents.Reply{
+			Channel: "C1",
+			Thread:  "1700000000.000050",
+			Message: "1700000000.000400",
+			Time:    time.Unix(1700000000, 400000),
+		}
+		if got.Channel != want.Channel || got.Thread != want.Thread || got.Message != want.Message {
+			t.Errorf("reply = %+v, want %+v", got, want)
+		}
+		if !got.Time.Equal(want.Time) {
+			t.Errorf("time = %v, want %v", got.Time, want.Time)
+		}
+	})
+
+	t.Run("an empty message id is not a reply", func(t *testing.T) {
+		_, ok := observedReply(daemon.LinkEvent{Msg: wake.Msg{MessageID: ""}})
+		if ok {
+			t.Error("ok = true, want false for an empty message id")
+		}
+	})
+
+	t.Run("an unparseable message id is not a reply", func(t *testing.T) {
+		_, ok := observedReply(daemon.LinkEvent{Msg: wake.Msg{MessageID: "not-a-ts"}})
+		if ok {
+			t.Error("ok = true, want false for an unparseable message id")
+		}
+	})
+}
+
+// TestDaemonMCPGuardsAreUsageErrors pins the WHINNY_MCP_* preflight
+// guards: each misconfiguration is a usage error, and the daemon never
+// runs (RunDaemon is not reached).
+func TestDaemonMCPGuardsAreUsageErrors(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfgPath := filepath.Join(dir, "daemon.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"self": {"user_id": "u9"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]string{
+		"WHINNY_TOKEN": "tok", "WHINNY_URL": "ws://apron.test/ws",
+		"SLACK_BOT_TOKEN": "xoxb-test", "SLACK_APP_TOKEN": "xapp-test",
+		"WHINNY_MCP_CONFIG": filepath.Join(dir, "mcp.json"), // non-empty; the guards return before it is read
+		"WHINNY_MCP_STATE":  filepath.Join(dir, "subscriptions.json"),
+	}
+	envWith := func(kv ...string) map[string]string {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	for _, tc := range []struct {
+		name  string
+		flags map[string]string
+		env   map[string]string
+	}{
+		{
+			name:  "MCP config with a non-Slack transport",
+			flags: map[string]string{"config": cfgPath, "deliver": "feed"}, // transport defaults to apron
+			env:   envWith(),
+		},
+		{
+			name:  "MCP config without a state file",
+			flags: map[string]string{"config": cfgPath, "transport": "slack", "deliver": "feed"},
+			env:   envWith("WHINNY_MCP_STATE", ""),
+		},
+		{
+			name:  "non-loopback MCP listen",
+			flags: map[string]string{"config": cfgPath, "transport": "slack", "deliver": "feed"},
+			env:   envWith("WHINNY_MCP_LISTEN", "0.0.0.0:9049"),
+		},
+		{
+			name:  "MCP listen hostname is not a loopback IP",
+			flags: map[string]string{"config": cfgPath, "transport": "slack", "deliver": "feed"},
+			env:   envWith("WHINNY_MCP_LISTEN", "localhost:9049"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ran bool
+			d := Deps{
+				Store: st,
+				Env:   func(k string) string { return tc.env[k] },
+				RunDaemon: func(context.Context, daemon.Config, daemon.Deps) error {
+					ran = true
+					return nil
+				},
+			}
+			err := DaemonHandler(d)(context.Background(), testInvocation(tc.flags), io.Discard)
+			if !isUsageErr(err) {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+			if ran {
+				t.Error("RunDaemon was called despite a usage error")
+			}
+		})
 	}
 }

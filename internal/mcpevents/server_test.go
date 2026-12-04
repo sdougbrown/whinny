@@ -1,12 +1,16 @@
 package mcpevents
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -400,4 +404,162 @@ func TestPosterCancelsOutstandingDNS(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("DNS work outlived cancelled delivery")
 	}
+}
+
+// TestCallbackRequest pins the signed POST the webhook transport builds:
+// the body bytes, the method and URL, the identity headers, and the
+// webhook signature (recomputed with the same signing function and the
+// request's own timestamp).
+func TestCallbackRequest(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef") // 32-byte signing key
+	secret := "whsec_" + base64.StdEncoding.EncodeToString(key)
+	sub := subscription{
+		ID:       "sub-123",
+		Owner:    "alice",
+		Delivery: delivery{Mode: "webhook", URL: "https://callbacks.example.com/hook", Secret: secret},
+	}
+	payload := map[string]any{"eventId": "ev-1", "name": "thread.reply"}
+
+	req, err := callbackRequest(context.Background(), sub, "ev-1", payload)
+	if err != nil {
+		t.Fatalf("callbackRequest: %v", err)
+	}
+
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+
+	// The signature is HMAC-SHA256 over id + "." + timestamp + "." + body,
+	// keyed by the signing key; the timestamp is taken from the request's
+	// own header so the recomputation is exact.
+	stamp := req.Header.Get("webhook-timestamp")
+	mac := hmac.New(sha256.New, key)
+	if _, err := mac.Write([]byte("ev-1." + stamp + ".")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mac.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	wantSig := "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	if got := req.Header.Get("webhook-signature"); got != wantSig {
+		t.Errorf("webhook-signature = %q, want %q", got, wantSig)
+	}
+
+	// Identity and verification headers.
+	if got := req.Header.Get("webhook-id"); got != "ev-1" {
+		t.Errorf("webhook-id = %q, want %q", got, "ev-1")
+	}
+	if got := req.Header.Get("X-MCP-Subscription-Id"); got != "sub-123" {
+		t.Errorf("X-MCP-Subscription-Id = %q, want %q", got, "sub-123")
+	}
+	if got := req.Header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+
+	// Body bytes: the marshaled payload (deterministic for a map).
+	wantBody, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(body, wantBody) {
+		t.Errorf("body = %s, want %s", body, wantBody)
+	}
+
+	// Method and URL.
+	if req.Method != http.MethodPost {
+		t.Errorf("method = %q, want POST", req.Method)
+	}
+	if got := req.URL.String(); got != "https://callbacks.example.com/hook" {
+		t.Errorf("url = %q, want %q", got, "https://callbacks.example.com/hook")
+	}
+}
+
+// TestOpenRejectsInvalidConfigAndState pins the Open() preflight
+// rejections: a config with a shared token hash or an invalid channel,
+// and a state file that is not mode-0600 or exceeds the subscription
+// cap. The config rejections name the offending principal/channel.
+func TestOpenRejectsInvalidConfigAndState(t *testing.T) {
+	hash := func(token string) string {
+		h := sha256.Sum256([]byte(token))
+		return hex.EncodeToString(h[:])
+	}
+	validCfg := func() Config {
+		return Config{
+			CallbackHosts: []string{"callbacks.example.com"},
+			Principals: map[string]Principal{
+				"alice": {TokenSHA256: hash(alice), Channels: []string{"CA1"}},
+			},
+		}
+	}
+	writeConfig := func(t *testing.T, cfg Config) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "config.json")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.NewEncoder(f).Encode(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Run("two principals sharing one token hash", func(t *testing.T) {
+		cfg := validCfg()
+		cfg.Principals["bob"] = Principal{TokenSHA256: hash(alice), Channels: []string{"CB1"}}
+		_, err := Open(writeConfig(t, cfg), filepath.Join(t.TempDir(), "state.json"))
+		if err == nil {
+			t.Fatal("Open succeeded, want an error")
+		}
+		if !strings.Contains(err.Error(), "alice") && !strings.Contains(err.Error(), "bob") {
+			t.Errorf("error %q does not name a principal", err)
+		}
+	})
+
+	t.Run("invalid channel id in the ACL", func(t *testing.T) {
+		cfg := validCfg()
+		cfg.Principals["alice"] = Principal{TokenSHA256: hash(alice), Channels: []string{"general"}}
+		_, err := Open(writeConfig(t, cfg), filepath.Join(t.TempDir(), "state.json"))
+		if err == nil {
+			t.Fatal("Open succeeded, want an error")
+		}
+		if !strings.Contains(err.Error(), "alice") || !strings.Contains(err.Error(), "general") {
+			t.Errorf("error %q does not name the principal and channel", err)
+		}
+	})
+
+	t.Run("state file with mode 0644", func(t *testing.T) {
+		state := filepath.Join(t.TempDir(), "state.json")
+		if err := os.WriteFile(state, []byte(`{}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Open(writeConfig(t, validCfg()), state)
+		if err == nil {
+			t.Fatal("Open succeeded, want an error")
+		}
+	})
+
+	t.Run("state file with more than maxSubscriptions entries", func(t *testing.T) {
+		state := filepath.Join(t.TempDir(), "state.json")
+		subs := make(map[string]subscription, maxSubscriptions+1)
+		for i := 0; i < maxSubscriptions+1; i++ {
+			id := fmt.Sprintf("sub-%d", i)
+			subs[id] = subscription{ID: id, Owner: "alice"}
+		}
+		data, err := json.Marshal(subs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(state, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Open(writeConfig(t, validCfg()), state)
+		if err == nil {
+			t.Fatal("Open succeeded, want an error")
+		}
+	})
 }

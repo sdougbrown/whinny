@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -96,12 +97,12 @@ func Open(configPath, statePath string) (*Server, error) {
 	for owner, p := range cfg.Principals {
 		hash, err := hex.DecodeString(p.TokenSHA256)
 		if owner == "" || err != nil || len(hash) != sha256.Size || digests[string(hash)] || len(p.Channels) == 0 {
-			return nil, errors.New("MCP requires a unique SHA-256 token hash and channel ACL for each principal")
+			return nil, fmt.Errorf("MCP principal %s: requires a unique SHA-256 token hash and channel ACL", owner)
 		}
 		digests[string(hash)] = true
 		for _, c := range p.Channels {
 			if !slackRoom.MatchString(c) {
-				return nil, errors.New("invalid Slack channel ACL")
+				return nil, fmt.Errorf("MCP principal %s: invalid Slack channel %q in ACL", owner, c)
 			}
 		}
 	}
@@ -225,7 +226,7 @@ func (s *Server) Run(ctx context.Context) {
 			s.mu.Unlock()
 			if expired {
 				if err := s.replace(func(map[string]subscription) error { return nil }); err != nil {
-					log.Print("MCP Events: could not prune state")
+					log.Printf("MCP Events: could not prune state: %v", err)
 				}
 			}
 		case e := <-s.queue:
@@ -259,7 +260,7 @@ func (s *Server) dispatch(ctx context.Context, e Reply) {
 				break
 			}
 			if attempt == 1 {
-				log.Print("MCP Events: delivery failed")
+				log.Printf("MCP Events: delivery to %s failed: %v", sub.Delivery.URL, err)
 				break
 			}
 			select {

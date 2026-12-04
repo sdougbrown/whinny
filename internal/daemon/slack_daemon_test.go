@@ -189,7 +189,11 @@ func TestSlackReplyObserver(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- Run(ctx, Config{Agent: "events", Mode: ModeShared, Transport: TransportSlack,
-			BotToken: "xoxb-test", AppToken: "xapp-test", ExecCmd: []string{"true"}},
+			BotToken: "xoxb-test", AppToken: "xapp-test", ExecCmd: []string{"true"},
+			// Self is left empty so the daemon resolves it from the fake
+			// auth.test ("U9"); Peers names one peer bot the firebreak
+			// must skip.
+			Peers: wake.Peers{"UPEER": wake.Peer{Name: "peer", IsBot: true}}},
 			Deps{Store: st, Deliver: newFakeDeliverer(), SlackBaseURL: api.URL,
 				ObserveReply: func(ev LinkEvent) { seen <- ev }})
 	}()
@@ -206,10 +210,18 @@ func TestSlackReplyObserver(t *testing.T) {
 		{"e2", "1700000000.000200", "1700000000.000050", "", "B1"},
 		{"e3", "1700000000.000300", "1700000000.000050", "", "B2"},
 		{"bot-user", "1700000000.000350", "1700000000.000050", "UBOT", "B2"},
+		// self-reply: the resolved self id ("U9") must not be observed.
+		{"self-reply", "1700000000.000600", "1700000000.000050", "U9", ""},
+		// peer-reply: a peer bot in cfg.Peers must not be observed.
+		{"peer-reply", "1700000000.000700", "1700000000.000050", "UPEER", ""},
 		{"later-root", "1700000000.000900", "", "U1", ""},
 		{"e4", "1700000000.000400", "1700000000.000050", "U1", ""},
 		{"e5", "1700000000.000400", "1700000000.000050", "U1", ""},
 		{"e6", "1700000000.000500", "1700000000.000060", "U1", ""},
+		// sentinel: a non-self, non-peer reply that is observable; its
+		// observation is the barrier proving the events before it
+		// (including the self and peer replies) passed the firebreak.
+		{"sentinel", "1700000000.000800", "1700000000.000050", "U1", ""},
 	} {
 		ws.push(t, conn, item.id, map[string]any{"type": "message", "channel": "C1",
 			"ts": item.ts, "thread_ts": item.root, "user": item.sender, "bot_id": item.bot})
@@ -222,6 +234,22 @@ func TestSlackReplyObserver(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("missing %s", want)
+		}
+	}
+	// Barrier: drain until the sentinel is observed; its observation
+	// proves every earlier event passed the firebreak gate.
+	collect := map[string]bool{}
+	for !collect["1700000000.000800"] {
+		select {
+		case ev := <-seen:
+			collect[ev.Msg.MessageID] = true
+		case <-time.After(5 * time.Second):
+			t.Fatalf("sentinel reply not observed (got %v)", collect)
+		}
+	}
+	for _, ts := range []string{"1700000000.000600", "1700000000.000700"} {
+		if collect[ts] {
+			t.Fatalf("self/peer reply %s was observed; the firebreak must skip it", ts)
 		}
 	}
 	cancel()

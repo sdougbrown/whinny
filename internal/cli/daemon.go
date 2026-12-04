@@ -68,11 +68,11 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 		deps := daemon.Deps{Store: st, Deliver: dlv}
 		if path := d.env()("WHINNY_MCP_CONFIG"); path != "" {
 			if cfg.Transport != daemon.TransportSlack {
-				return fmt.Errorf("WHINNY_MCP_CONFIG requires Slack transport")
+				return UsageErrorf("WHINNY_MCP_CONFIG requires Slack transport")
 			}
 			state := d.env()("WHINNY_MCP_STATE")
 			if state == "" {
-				return fmt.Errorf("WHINNY_MCP_STATE must name a dedicated subscription file")
+				return UsageErrorf("WHINNY_MCP_STATE must name a dedicated subscription file")
 			}
 			addr := d.env()("WHINNY_MCP_LISTEN")
 			if addr == "" {
@@ -80,11 +80,11 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 			}
 			host, _, err := net.SplitHostPort(addr)
 			if err != nil || (host != "127.0.0.1" && host != "::1") {
-				return fmt.Errorf("WHINNY_MCP_LISTEN must be a loopback address and port")
+				return UsageErrorf("WHINNY_MCP_LISTEN must be a loopback address and port")
 			}
 			bridge, err := mcpevents.Open(path, state)
 			if err != nil {
-				return fmt.Errorf("open MCP Events bridge: %w", err)
+				return UsageErrorf("open MCP Events bridge: %v", err)
 			}
 			listener, err := net.Listen("tcp", addr)
 			if err != nil {
@@ -95,22 +95,31 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 			defer srv.Close()
 			go func() {
 				if err := srv.Serve(listener); err != http.ErrServerClosed {
-					log.Print("MCP Events: listener stopped")
+					log.Printf("MCP Events: listener stopped: %v", err)
 					stop()
 				}
 			}()
 			go bridge.Run(ctx)
 			deps.ObserveReply = func(ev daemon.LinkEvent) {
-				ts := slack.TSToCursor(ev.Msg.MessageID)
-				if ts <= 0 {
-					return
+				if r, ok := observedReply(ev); ok {
+					bridge.Observe(r)
 				}
-				bridge.Observe(mcpevents.Reply{Channel: ev.RoomID, Thread: ev.Msg.ReplyTo,
-					Message: ev.Msg.MessageID, Time: time.UnixMicro(ts)})
 			}
 		}
 		return run(ctx, cfg, deps)
 	}
+}
+
+// observedReply maps one inbound link event to the reply the MCP Events
+// bridge observes, reporting ok=false when the message id is not a valid
+// Slack ts (the cursor is non-positive).
+func observedReply(ev daemon.LinkEvent) (mcpevents.Reply, bool) {
+	ts := slack.TSToCursor(ev.Msg.MessageID)
+	if ts <= 0 {
+		return mcpevents.Reply{}, false
+	}
+	return mcpevents.Reply{Channel: ev.RoomID, Thread: ev.Msg.ReplyTo,
+		Message: ev.Msg.MessageID, Time: time.UnixMicro(ts)}, true
 }
 
 // daemonStore opens the state store the daemon uses, reporting whether
