@@ -416,7 +416,7 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 		}
 		return nil, false
 	}
-	if d.observeReply != nil && m.ReplyTo != "" && !d.isPeer(m.From.UserID) &&
+	if d.observeReply != nil && m.ReplyTo != "" && !ev.FromBot && !d.isPeer(m.From.UserID) &&
 		m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
 		d.observeReply(ev)
 	}

@@ -106,6 +106,7 @@ func (l *slackLink) slackEvent(ev slackws.Event) (LinkEvent, bool) {
 			RoomID:   m.RoomID,
 			Msg:      l.wakeMsg(m),
 			Cursor:   slack.TSToCursor(m.MessageID),
+			FromBot:  m.BotID != "",
 			ImageURL: m.ImageURL,
 		}, true
 	case "app_mention":
@@ -125,6 +126,7 @@ func (l *slackLink) slackEvent(ev slackws.Event) (LinkEvent, bool) {
 			RoomID:   m.RoomID,
 			Msg:      msg,
 			Cursor:   slack.TSToCursor(m.MessageID),
+			FromBot:  m.BotID != "",
 			ImageURL: m.ImageURL,
 		}, true
 	default:
@@ -188,6 +190,7 @@ func (l *slackLink) History(ctx context.Context, roomID string, after int64, lim
 			Msg:      l.wakeMsg(m),
 			ImageURL: m.ImageURL,
 			Cursor:   cursor,
+			FromBot:  m.BotID != "",
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Cursor < out[j].Cursor })
