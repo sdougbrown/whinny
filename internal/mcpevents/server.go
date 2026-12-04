@@ -414,7 +414,9 @@ func (s *Server) handle(ctx context.Context, owner string, req rpcRequest) (any,
 			sub.Starts = s.now().UTC()
 			sub.Expires = sub.Starts.Add(ttl)
 			if old, ok := next[sub.ID]; ok {
-				sub.Starts = old.Starts
+				if sub.Starts.Before(old.Expires) {
+					sub.Starts = old.Starts
+				}
 			} else if len(next) >= maxSubscriptions {
 				return errors.New("subscription limit")
 			}

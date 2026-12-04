@@ -357,3 +357,25 @@ func TestUnsubscribeAbsentWatchDoesNotRewriteState(t *testing.T) {
 		t.Fatalf("idempotent unsubscribe attempted persistence: %v", res)
 	}
 }
+
+func TestRenewalDoesNotInheritExpiredStart(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC()
+	id := stableID("alice", eventName, channel, thread, callback)
+	expires := now.Add(time.Second)
+	s.subs[id] = subscription{ID: id, Owner: "alice", Filter: filter{channel, thread},
+		Delivery: delivery{"webhook", callback, "old"}, Starts: now, Expires: expires}
+	s.post = func(_ context.Context, _ subscription, _ string, body, out any) error {
+		reads := 0
+		s.now = func() time.Time {
+			reads++
+			return expires.Add(time.Duration(2*reads-3) * time.Nanosecond)
+		}
+		data, _ := json.Marshal(map[string]string{"challenge": body.(map[string]string)["challenge"]})
+		return json.Unmarshal(data, out)
+	}
+	_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
+	if res["error"] != nil || s.subs[id].Starts.Before(expires) {
+		t.Fatalf("renewal inherited an expired start: %v", res)
+	}
+}
