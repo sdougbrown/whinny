@@ -232,20 +232,39 @@ func TestOversizeSnapshotPreservesReadableState(t *testing.T) {
 func TestRetryDoesNotCrossRegistration(t *testing.T) {
 	s, _ := testServer(t)
 	now := time.Now().UTC()
-	sub := subscription{ID: "watch", Owner: "alice", Filter: filter{channel, thread},
-		Delivery: delivery{"webhook", callback, "old"}, Starts: now.Add(-time.Second), Expires: now.Add(time.Hour)}
-	s.subs[sub.ID] = sub
+	s.now = func() time.Time { return now }
 	calls := 0
-	s.post = func(context.Context, subscription, string, any, any) error {
+	s.post = func(_ context.Context, _ subscription, _ string, body, out any) error {
+		if out != nil {
+			data, _ := json.Marshal(map[string]string{"challenge": body.(map[string]string)["challenge"]})
+			return json.Unmarshal(data, out)
+		}
 		calls++
-		sub.Starts = now.Add(time.Second)
-		sub.Delivery.Secret = "new"
-		s.subs[sub.ID] = sub
+		_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
+		if res["error"] != nil {
+			t.Fatalf("renewal: %v", res)
+		}
 		return errors.New("retry")
+	}
+	_, res := call(t, s, alice, "events/subscribe", args(channel, callback))
+	if res["error"] != nil {
+		t.Fatalf("subscribe: %v", res)
 	}
 	s.dispatch(context.Background(), Reply{channel, thread, "1796355428.826999", now})
 	if calls != 1 {
 		t.Fatalf("earlier reply retried against replacement registration: %d calls", calls)
+	}
+	var ids []string
+	s.post = func(_ context.Context, _ subscription, id string, _, _ any) error {
+		ids = append(ids, id)
+		if len(ids) == 1 {
+			return errors.New("retry unchanged registration")
+		}
+		return nil
+	}
+	s.dispatch(context.Background(), Reply{channel, thread, "1796355428.826999", now})
+	if len(ids) != 2 || ids[0] != ids[1] {
+		t.Fatalf("unchanged registration did not retry with stable identity: %v", ids)
 	}
 }
 
