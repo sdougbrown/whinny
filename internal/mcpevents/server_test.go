@@ -32,7 +32,7 @@ func testServer(t *testing.T) (*Server, string) {
 	config := filepath.Join(dir, "config.json")
 	cfg := Config{CallbackHosts: []string{"callbacks.example.com"}, Principals: map[string]Principal{
 		"alice": {TokenSHA256: hash(alice), Channels: []string{channel}},
-		"bob":   {TokenSHA256: hash(bob), Channels: []string{channel}},
+		"bob":   {TokenSHA256: hash(bob), Channels: []string{"CBOB1"}},
 	}}
 	f, err := os.Create(config)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		messages = append(messages, string(bodyJSON))
 		return nil
 	}
-	w, _ := call(t, s, "invalid", "events/list", nil)
+	w, _ := call(t, s, strings.Repeat("x", 32), "events/list", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status %d", w.Code)
 	}
@@ -108,6 +108,10 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	_, res = call(t, s, alice, "events/subscribe", args("COTHER", callback))
 	if res["error"] == nil {
 		t.Fatal("unauthorized room accepted")
+	}
+	_, res = call(t, s, bob, "events/subscribe", args(channel, callback))
+	if res["error"] == nil {
+		t.Fatal("another principal's channel accepted")
 	}
 	_, res = call(t, s, alice, "events/subscribe", args(channel, "https://callbacks.example.com.attacker.test/dot"))
 	if res["error"] == nil {
@@ -142,6 +146,11 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	s.dispatch(context.Background(), match)
 	if len(messages) != 1 || !strings.Contains(messages[0], match.Message) || !strings.Contains(messages[0], ids[0]) {
 		t.Fatalf("deliveries %v", messages)
+	}
+	var event struct{ Data map[string]string }
+	if err := json.Unmarshal([]byte(messages[0]), &event); err != nil || len(event.Data) != 3 ||
+		event.Data["channel_id"] != channel || event.Data["thread_ts"] != thread || event.Data["message_ts"] != match.Message {
+		t.Fatalf("unexpected event metadata: %s; error %v", messages[0], err)
 	}
 	now = now.Add(time.Hour)
 	s.dispatch(context.Background(), match)
@@ -182,5 +191,13 @@ func TestPublicAddress(t *testing.T) {
 	}
 	if !publicAddress(netip.MustParseAddr("8.8.8.8")) {
 		t.Fatal("public address rejected")
+	}
+}
+
+func TestCallbackRejectsUnicodeAuthority(t *testing.T) {
+	s, _ := testServer(t)
+	s.cfg.CallbackHosts = []string{"i.example.com"}
+	if s.validCallback("https://İ.example.com/callback") {
+		t.Fatal("accepted a hostname whose IDNA authority differs from its lowercase form")
 	}
 }

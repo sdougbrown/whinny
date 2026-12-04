@@ -42,6 +42,11 @@ func (s *Server) validCallback(raw string) bool {
 		(u.Port() != "" && u.Port() != "443") || u.Hostname() == "" {
 		return false
 	}
+	for _, c := range u.Hostname() {
+		if c > 127 {
+			return false
+		}
+	}
 	if _, err := netip.ParseAddr(u.Hostname()); err == nil {
 		return false
 	}
