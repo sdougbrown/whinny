@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -152,6 +153,9 @@ func (s *Server) replace(change func(map[string]subscription) error) error {
 	}
 	if err := change(next); err != nil {
 		return err
+	}
+	if maps.Equal(next, s.subs) {
+		return nil
 	}
 	data, err := json.Marshal(next)
 	if err != nil || len(data) > 2<<20 {

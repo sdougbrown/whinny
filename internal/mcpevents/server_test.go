@@ -346,3 +346,13 @@ func TestPosterCancelsOutstandingDNS(t *testing.T) {
 		t.Fatal("DNS work outlived cancelled delivery")
 	}
 }
+
+func TestUnsubscribeAbsentWatchDoesNotRewriteState(t *testing.T) {
+	s, _ := testServer(t)
+	s.path = filepath.Join(t.TempDir(), "missing", "state.json")
+	_, res := call(t, s, alice, "events/unsubscribe", map[string]any{"name": eventName,
+		"arguments": filter{channel, thread}, "delivery": map[string]string{"mode": "webhook", "url": callback}})
+	if res["error"] != nil {
+		t.Fatalf("idempotent unsubscribe attempted persistence: %v", res)
+	}
+}
