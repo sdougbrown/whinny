@@ -145,6 +145,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	s.dispatch(context.Background(), Reply{"COTHER", thread, match.Message, now})
 	s.dispatch(context.Background(), Reply{channel, "1796355293.910490", match.Message, now})
 	s.dispatch(context.Background(), Reply{channel, thread, match.Message, now.Add(-2 * time.Second)})
+	s.dispatch(context.Background(), Reply{channel, thread, match.Message, s.subs[id].Expires})
 	s.dispatch(context.Background(), match)
 	if len(messages) != 1 || !strings.Contains(messages[0], match.Message) || !strings.Contains(messages[0], ids[0]) {
 		t.Fatalf("deliveries %v", messages)

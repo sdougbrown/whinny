@@ -238,7 +238,7 @@ func (s *Server) dispatch(ctx context.Context, e Reply) {
 	s.mu.Lock()
 	var pending []subscription
 	for _, sub := range s.subs {
-		if sub.Filter == (filter{e.Channel, e.Thread}) && !e.Time.Before(sub.Starts) &&
+		if sub.Filter == (filter{e.Channel, e.Thread}) && !e.Time.Before(sub.Starts) && e.Time.Before(sub.Expires) &&
 			s.now().Before(sub.Expires) && s.allowed(sub.Owner, e.Channel) && s.validCallback(sub.Delivery.URL) {
 			pending = append(pending, sub)
 		}
@@ -251,7 +251,7 @@ func (s *Server) dispatch(ctx context.Context, e Reply) {
 			s.mu.Lock()
 			sub, ok := s.subs[expected.ID]
 			s.mu.Unlock()
-			if ctx.Err() != nil || !ok || sub != expected || e.Time.Before(sub.Starts) || !s.now().Before(sub.Expires) {
+			if ctx.Err() != nil || !ok || sub != expected || e.Time.Before(sub.Starts) || !e.Time.Before(sub.Expires) || !s.now().Before(sub.Expires) {
 				break
 			}
 			err := s.post(ctx, sub, id, body, nil)
