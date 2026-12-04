@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -302,5 +303,46 @@ func TestVerificationConcurrencyIsBounded(t *testing.T) {
 		t.Fatal("started excess verification")
 	case <-time.After(3 * time.Second):
 		t.Fatal("excess verification was not rejected")
+	}
+}
+
+func TestPosterCancelsOutstandingDNS(t *testing.T) {
+	previous := net.DefaultResolver
+	entered, release := make(chan context.Context, 1), make(chan struct{})
+	defer func() { close(release); net.DefaultResolver = previous }()
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		select {
+		case entered <- ctx:
+		default:
+		}
+		select {
+		case <-ctx.Done():
+		case <-release:
+		}
+		return nil, errors.New("offline DNS")
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- makePoster()(ctx, subscription{Delivery: delivery{"webhook", "https://callbacks.invalid/test",
+			"whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 32))}}, "event", map[string]string{}, nil)
+	}()
+	var query context.Context
+	select {
+	case query = <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("DNS lookup did not start")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("poster did not stop")
+	}
+	select {
+	case <-query.Done():
+	case <-time.After(time.Second):
+		t.Fatal("DNS work outlived cancelled delivery")
 	}
 }

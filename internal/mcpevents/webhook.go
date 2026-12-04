@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -95,40 +97,59 @@ func publicAddress(addr netip.Addr) bool {
 }
 
 func makePoster() func(context.Context, subscription, string, any, any) error {
-	dialer := &net.Dialer{Timeout: 4 * time.Second}
-	client := &http.Client{
-		Timeout:       8 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{
-			// Do not use environment proxies. Dial only a resolved and
-			// validated address; TLS still authenticates the URL hostname.
-			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				host, port, err := net.SplitHostPort(address)
-				if err != nil || port != "443" {
-					return nil, errors.New("invalid callback address")
-				}
-				ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-				if err != nil || len(ips) == 0 {
-					return nil, errors.New("callback DNS lookup failed")
-				}
-				for _, ip := range ips {
-					if !publicAddress(ip) {
-						return nil, errors.New("private or non-public callback address")
-					}
-				}
-				for _, ip := range ips {
-					conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-					if err == nil {
-						return conn, nil
-					}
-				}
-				return nil, errors.New("could not connect to callback")
-			},
-			TLSHandshakeTimeout: 4 * time.Second,
-			DisableKeepAlives:   true,
-		},
-	}
 	return func(ctx context.Context, sub subscription, id string, payload, out any) error {
+		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		var mu sync.Mutex
+		var dialing sync.WaitGroup
+		stopped := false
+		defer func() {
+			mu.Lock()
+			stopped = true
+			cancel()
+			mu.Unlock()
+			dialing.Wait()
+		}()
+		dialer := &net.Dialer{Timeout: 4 * time.Second}
+		client := &http.Client{
+			Timeout:       8 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Transport: &http.Transport{
+				// Do not use environment proxies. Dial only a resolved and
+				// validated address; TLS still authenticates the URL hostname.
+				DialTLSContext: func(_ context.Context, network, address string) (net.Conn, error) {
+					mu.Lock()
+					if stopped || ctx.Err() != nil {
+						mu.Unlock()
+						return nil, context.Canceled
+					}
+					dialing.Add(1)
+					mu.Unlock()
+					defer dialing.Done()
+					host, port, err := net.SplitHostPort(address)
+					if err != nil || port != "443" {
+						return nil, errors.New("invalid callback address")
+					}
+					ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+					if err != nil || len(ips) == 0 {
+						return nil, errors.New("callback DNS lookup failed")
+					}
+					for _, ip := range ips {
+						if !publicAddress(ip) {
+							return nil, errors.New("private or non-public callback address")
+						}
+					}
+					for _, ip := range ips {
+						tlsDialer := tls.Dialer{NetDialer: dialer, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
+						conn, err := tlsDialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+						if err == nil {
+							return conn, nil
+						}
+					}
+					return nil, errors.New("could not connect to callback")
+				},
+				DisableKeepAlives: true,
+			},
+		}
 		key, err := signingKey(sub.Delivery.Secret)
 		if err != nil {
 			return err
