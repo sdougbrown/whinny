@@ -268,3 +268,39 @@ func TestSubscriptionLeaseStartsAfterVerification(t *testing.T) {
 		}
 	}
 }
+
+func TestVerificationConcurrencyIsBounded(t *testing.T) {
+	s, _ := testServer(t)
+	entered, release := make(chan struct{}, 3), make(chan struct{})
+	defer close(release)
+	s.post = func(context.Context, subscription, string, any, any) error {
+		entered <- struct{}{}
+		<-release
+		return errors.New("offline callback")
+	}
+	p, _ := json.Marshal(args(channel, callback))
+	req := rpcRequest{Method: "events/subscribe", Params: p}
+	for range 2 {
+		go s.handle(context.Background(), "alice", req)
+		select {
+		case <-entered:
+		case <-time.After(3 * time.Second):
+			t.Fatal("challenge did not start")
+		}
+	}
+	done := make(chan int, 1)
+	go func() {
+		_, code, _ := s.handle(context.Background(), "alice", req)
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		if code == 0 {
+			t.Fatal("accepted excess verification")
+		}
+	case <-entered:
+		t.Fatal("started excess verification")
+	case <-time.After(3 * time.Second):
+		t.Fatal("excess verification was not rejected")
+	}
+}

@@ -67,13 +67,15 @@ type Reply struct {
 
 // Server serves one Slack workspace, with explicit per-principal channel ACLs.
 type Server struct {
-	cfg   Config
-	path  string
-	now   func() time.Time
-	post  func(context.Context, subscription, string, any, any) error
-	queue chan Reply
-	mu    sync.Mutex
-	subs  map[string]subscription
+	cfg               Config
+	path              string
+	now               func() time.Time
+	post              func(context.Context, subscription, string, any, any) error
+	queue             chan Reply
+	mu                sync.Mutex
+	subs              map[string]subscription
+	verifying         map[string]int
+	verificationCount int
 }
 
 func Open(configPath, statePath string) (*Server, error) {
@@ -370,6 +372,23 @@ func (s *Server) handle(ctx context.Context, owner string, req rpcRequest) (any,
 		if _, err := signingKey(p.Delivery.Secret); err != nil {
 			return nil, -32602, "Invalid webhook secret"
 		}
+		s.mu.Lock()
+		if s.verificationCount >= 8 || s.verifying[owner] >= 2 {
+			s.mu.Unlock()
+			return nil, -32603, "Callback verification busy"
+		}
+		if s.verifying == nil {
+			s.verifying = map[string]int{}
+		}
+		s.verifying[owner]++
+		s.verificationCount++
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			s.verifying[owner]--
+			s.verificationCount--
+			s.mu.Unlock()
+		}()
 		ttl := time.Hour
 		if p.TTLMS != nil {
 			if *p.TTLMS <= 0 {
