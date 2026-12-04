@@ -108,6 +108,7 @@ func (l *slackLink) slackEvent(ev slackws.Event) (LinkEvent, bool) {
 			Cursor:   slack.TSToCursor(m.MessageID),
 			FromBot:  m.BotID != "",
 			ImageURL: m.ImageURL,
+			LiveEdit: m.Edited,
 		}, true
 	case "app_mention":
 		// Decode through the same path as the message branch so both
@@ -127,6 +128,7 @@ func (l *slackLink) slackEvent(ev slackws.Event) (LinkEvent, bool) {
 			Msg:      msg,
 			Cursor:   slack.TSToCursor(m.MessageID),
 			FromBot:  m.BotID != "",
+			LiveEdit: m.Edited,
 			ImageURL: m.ImageURL,
 		}, true
 	default:

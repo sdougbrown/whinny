@@ -199,6 +199,8 @@ func TestSlackReplyObserver(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing socket")
 	}
+	ws.push(t, conn, "edit", map[string]any{"type": "message", "channel": "C1", "subtype": "message_changed",
+		"message": map[string]any{"ts": "1700000000.000150", "thread_ts": "1700000000.000050", "user": "U1"}})
 	for _, item := range []struct{ id, ts, root, sender, bot string }{
 		{"e1", "1700000000.000100", "", "U1", ""},
 		{"e2", "1700000000.000200", "1700000000.000050", "", "B1"},

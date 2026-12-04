@@ -393,7 +393,7 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool, author string, authorOK bool, authorErr error) (deliveries []sharedHit, flush bool) {
 	m := ev.Msg
 	if d.observeReply != nil && m.ReplyTo != "" && m.From.UserID != d.cfg.Self.UserID &&
-		!ev.FromBot && !d.isPeer(m.From.UserID) && m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
+		!ev.FromBot && !ev.LiveEdit && !d.isPeer(m.From.UserID) && m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
 		key := [2]string{ev.RoomID, m.MessageID}
 		if d.observed == nil {
 			d.observed = map[[2]string]bool{}
