@@ -150,12 +150,16 @@ func (s *Server) replace(change func(map[string]subscription) error) error {
 	if err := change(next); err != nil {
 		return err
 	}
+	data, err := json.Marshal(next)
+	if err != nil || len(data) > 2<<20 {
+		return errors.New("MCP subscription state exceeds readable size")
+	}
 	f, err := os.CreateTemp(filepath.Dir(s.path), ".whinny-mcp-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(next)
+	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}

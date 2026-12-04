@@ -201,3 +201,27 @@ func TestCallbackRejectsUnicodeAuthority(t *testing.T) {
 		t.Fatal("accepted a hostname whose IDNA authority differs from its lowercase form")
 	}
 }
+
+func TestOversizeSnapshotPreservesReadableState(t *testing.T) {
+	s, config := testServer(t)
+	owner := strings.Repeat("a", 1<<14)
+	s.cfg.Principals[owner] = s.cfg.Principals["alice"]
+	if err := s.replace(func(map[string]subscription) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	err := s.replace(func(next map[string]subscription) error {
+		for i := 0; i < maxSubscriptions; i++ {
+			id := time.Unix(int64(i), 0).String()
+			next[id] = subscription{ID: id, Owner: owner, Filter: filter{channel, thread},
+				Delivery: delivery{"webhook", callback, "secret"}, Expires: time.Now().Add(time.Hour)}
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("saved an unreadable snapshot")
+	}
+	reopened, err := Open(config, s.path)
+	if err != nil || len(reopened.subs) != 0 || len(s.subs) != 0 {
+		t.Fatalf("previous state was not preserved: %v", err)
+	}
+}
