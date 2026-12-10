@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/transport"
+	"github.com/sdougbrown/whinny/transport/apron"
 	"github.com/sdougbrown/whinny/transport/slack"
 )
 
@@ -83,7 +85,7 @@ func TestCustomIdentityManifest(t *testing.T) {
 
 func TestManifest(t *testing.T) {
 	var out bytes.Buffer
-	for _, cmd := range App(Deps{}).Commands {
+	for _, cmd := range App(Deps{Providers: map[string]transport.Provider{"apron": apron.New(), "slack": slack.New()}}).Commands {
 		if cmd.Name == "manifest" {
 			if err := cmd.Raw(context.Background(), clicontract.Invocation{}, &out); err != nil {
 				t.Fatalf("manifest: %v", err)
@@ -114,6 +116,83 @@ func TestManifest(t *testing.T) {
 			if env[key] != "env?:"+key {
 				t.Errorf("%s env %s = %v", name, key, env[key])
 			}
+		}
+	}
+}
+
+func TestStockOperatorFlags(t *testing.T) {
+	app := App(Deps{Providers: map[string]transport.Provider{"apron": apron.New(), "slack": slack.New()}})
+	for _, args := range [][]string{{"--url", "ws://example", "--token", "secret", "version"}, {"version", "--url", "ws://example", "--token", "secret"}} {
+		var out, stderr bytes.Buffer
+		if code := Run(app, args, &out, &stderr); code != 0 {
+			t.Errorf("%v: exit %d: %s", args, code, &stderr)
+		}
+	}
+	var out, stderr bytes.Buffer
+	if code := Run(app, []string{"manifest"}, &out, &stderr); code != 0 {
+		t.Fatalf("manifest exit %d: %s", code, &stderr)
+	}
+	var manifest struct {
+		Tools map[string]struct {
+			InputSchema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"inputSchema"`
+			Bindings []struct {
+				Flag string `json:"flag"`
+			} `json:"bindings"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	for name, tool := range manifest.Tools {
+		for _, flag := range []string{"url", "token"} {
+			if _, ok := tool.InputSchema.Properties[flag]; ok {
+				t.Errorf("%s exposes %s", name, flag)
+			}
+			for _, binding := range tool.Bindings {
+				if binding.Flag == "--"+flag {
+					t.Errorf("%s binds %s", name, flag)
+				}
+			}
+		}
+	}
+}
+
+func TestCustomProviderManifestEnv(t *testing.T) {
+	app := App(Deps{Providers: map[string]transport.Provider{"custom": {ToolEnv: []string{"CUSTOM_TOKEN", "CUSTOM_URL"}}}, Env: func(string) string { return "host-secret" }})
+	var out, stderr bytes.Buffer
+	if code := Run(app, []string{"manifest"}, &out, &stderr); code != 0 {
+		t.Fatalf("manifest exit = %d: %s", code, &stderr)
+	}
+	var m struct {
+		Tools map[string]struct {
+			Env         map[string]string `json:"env"`
+			InputSchema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"WHINNY_TRANSPORT": "env?:WHINNY_TRANSPORT", "WHINNY_DB": "env?:WHINNY_DB", "WHINNY_RATE_PER_MINUTE": "env?:WHINNY_RATE_PER_MINUTE", "CUSTOM_TOKEN": "env?:CUSTOM_TOKEN", "CUSTOM_URL": "env?:CUSTOM_URL"}
+	for name, tool := range m.Tools {
+		if !reflect.DeepEqual(tool.Env, want) {
+			t.Errorf("%s env = %v, want %v", name, tool.Env, want)
+		}
+		for _, flag := range []string{"url", "token"} {
+			if _, ok := tool.InputSchema.Properties[flag]; ok {
+				t.Errorf("%s exposes %s", name, flag)
+			}
+		}
+	}
+	if bytes.Contains(out.Bytes(), []byte("host-secret")) {
+		t.Fatal("manifest contains host value")
+	}
+	for _, args := range [][]string{{"--token", "secret", "version"}, {"version", "--token", "secret"}} {
+		if code := Run(app, args, &out, &stderr); code == 0 {
+			t.Errorf("custom binary accepted %v", args)
 		}
 	}
 }

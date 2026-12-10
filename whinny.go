@@ -54,6 +54,7 @@ func New(cfg Config) (*App, error) {
 			return nil, fmt.Errorf("invalid transport %q: name and opener required", name)
 		}
 		provider.ToolEnv = append([]string(nil), provider.ToolEnv...)
+		provider.OperatorFlags = append([]clicontract.Flag(nil), provider.OperatorFlags...)
 		providers[name] = provider
 	}
 	env := cfg.Env

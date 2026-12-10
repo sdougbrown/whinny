@@ -7,10 +7,12 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/cli-contract/registry"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
-func writeManifest(w io.Writer, app *clicontract.App, shared bool) error {
+func writeManifest(w io.Writer, app *clicontract.App, providers map[string]transport.Provider, shared bool) error {
 	projection := *app
+	projection.CommonFlags = nil
 	projection.Commands = nil
 	for _, cmd := range app.Commands {
 		switch cmd.Name {
@@ -49,8 +51,13 @@ func writeManifest(w io.Writer, app *clicontract.App, shared bool) error {
 		return err
 	}
 	env := map[string]string{}
-	for _, key := range []string{"WHINNY_TRANSPORT", "WHINNY_DB", "WHINNY_URL", "WHINNY_TOKEN", "APRON_URL", "APRON_TOKEN", "SLACK_BOT_TOKEN", "WHINNY_RATE_PER_MINUTE"} {
+	for _, key := range []string{"WHINNY_TRANSPORT", "WHINNY_DB", "WHINNY_RATE_PER_MINUTE"} {
 		env[key] = "env?:" + key
+	}
+	for _, provider := range providers {
+		for _, key := range provider.ToolEnv {
+			env[key] = "env?:" + key
+		}
 	}
 	envJSON, err := json.Marshal(env)
 	if err != nil {
