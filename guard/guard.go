@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/sdougbrown/whinny/internal/rate"
-	"github.com/sdougbrown/whinny/internal/store"
 )
 
 // Denial kinds.
@@ -190,7 +189,7 @@ func NewRateBucket(cfg Config) *RateBucket {
 // retry-after. The chain checks quiet before the rate take precisely
 // so a quiet denial never consumes a token. The store call runs on
 // context.Background: the bucket's API carries no context.
-func NewStoreBucket(s *store.Store, perMinute int) *RateBucket {
+func NewStoreBucket(s RateState, perMinute int) *RateBucket {
 	b := NewRateBucket(Config{PerMinute: perMinute})
 	b.takeFn = func(now time.Time) (bool, time.Duration, error) {
 		return s.TakeRateToken(context.Background(), perMinute, now)

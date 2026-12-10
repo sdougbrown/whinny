@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/guard"
+	"github.com/sdougbrown/whinny/guard"
 	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/internal/transport"
 )

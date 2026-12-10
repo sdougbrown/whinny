@@ -4,15 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strconv"
 	"time"
 
-	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/store"
 )
 
 // Send runs an admitted send and maintains its persisted rate and breaker state.
 // The operation marks caller errors as skipCount; all other failures count.
-func Send(ctx context.Context, st *store.Store, perMinute func() (int, error), now func() time.Time, operation func() (error, bool)) (Denial, error) {
+func Send(ctx context.Context, st State, perMinute func() (int, error), now func() time.Time, operation func() (error, bool)) (Denial, error) {
 	brk, err := st.GetBreaker(ctx)
 	if err != nil {
 		return Denial{}, fmt.Errorf("breaker: %w", err)
@@ -21,16 +20,9 @@ func Send(ctx context.Context, st *store.Store, perMinute func() (int, error), n
 	if err != nil {
 		return Denial{}, err
 	}
-	quiet, err := st.GetMeta(ctx, "quiet_until")
+	until, err := st.QuietUntil(ctx)
 	if err != nil {
 		return Denial{}, fmt.Errorf("quiet: %w", err)
-	}
-	var until int64
-	if quiet != "" {
-		until, err = strconv.ParseInt(quiet, 10, 64)
-		if err != nil {
-			return Denial{}, fmt.Errorf("quiet_until: %w", err)
-		}
 	}
 	bucket := NewStoreBucket(st, rate)
 	denial, denied := NewChain(Config{PerMinute: rate}).Evaluate(GuardInput{BreakerLatched: brk.Latched, BreakerReason: brk.Reason, Bucket: bucket, QuietUntil: until, Now: now()})
