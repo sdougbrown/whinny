@@ -10,11 +10,11 @@ jobs:
   go:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
       - name: Vet
@@ -22,23 +22,31 @@ jobs:
       - name: Test with race detector
         run: go test -race ./...
       - name: Build release archives without publishing
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
           version: v2.15.4
           args: release --snapshot --clean
       - name: Verify checksums and packaged version
         working-directory: dist
         run: |
-          sha256sum --check checksums.txt
+          expected="$(printf '%s\n' whinny_{darwin,linux}_{amd64,arm64}.tar.gz)"
+          archives="$(awk '{print $2}' checksums.txt | LC_ALL=C sort)"
+          if [[ "$archives" != "$expected" ]]; then
+            printf 'Expected archives:\n%s\nActual archives:\n%s\n' "$expected" "$archives" >&2
+            exit 1
+          fi
+          sha256sum --check --strict checksums.txt
+          for archive in whinny_*.tar.gz; do
+            tar -tzf "$archive" whinny README.md LICENSE docs/reference.md
+          done
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
           tar -xzf "whinny_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz" -C "$stage"
-          test -f "$stage/README.md"
-          test -f "$stage/LICENSE"
-          test -f "$stage/docs/reference.md"
           version="$(jq -er '.version' metadata.json)"
-          actual="$("$stage/whinny" version)"
-          if [[ "$actual" != "whinny $version" ]]; then
-            printf 'Expected whinny %s, got %s\n' "$version" "$actual" >&2
-            exit 1
-          fi
+          for arg in version --version; do
+            actual="$("$stage/whinny" "$arg")"
+            if [[ "$actual" != "whinny $version" ]]; then
+              printf 'whinny %s: expected whinny %s, got %s\n' "$arg" "$version" "$actual" >&2
+              exit 1
+            fi
+          done
