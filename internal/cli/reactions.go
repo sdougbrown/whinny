@@ -63,13 +63,14 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 			// send outcome: refund without counting toward the breaker.
 			return err, true
 		}
-		if !client.HasCapability("reactions") {
+		reactor, ok := client.(transport.Reactions)
+		if !ok || !supportsReactions(client) {
 			// A server without the capability would refuse every request
 			// server-side, and each refusal would count toward the shared
 			// breaker, blocking posts too. Refuse here as a usage error.
 			return UsageErrorf("reactions: this server does not offer the reactions capability (see `whinny reactions --list`)"), true
 		}
-		if err := client.SetReactions(ctx, messageID, emojis); err != nil {
+		if err := reactor.SetReactions(ctx, messageID, emojis); err != nil {
 			// A caller mistake is a usage error that refunds without
 			// counting toward the breaker: a transport refusal (slack), or
 			// the server's invalid_params — the react request names what
@@ -107,10 +108,15 @@ func (d Deps) reactionsList(ctx context.Context, inv clicontract.Invocation) (an
 	if owned {
 		defer client.Close()
 	}
-	reactions := client.HasCapability("reactions")
-	emoji, err := client.EmojiCatalog(ctx)
-	if err != nil {
-		return nil, OperationalErrorf("emoji catalog: %v", err)
+	reactions := supportsReactions(client)
+	var emoji map[string]transport.EmojiEntry
+	if catalog, ok := client.(interface {
+		EmojiCatalog(context.Context) (map[string]transport.EmojiEntry, error)
+	}); ok {
+		emoji, err = catalog.EmojiCatalog(ctx)
+		if err != nil {
+			return nil, OperationalErrorf("emoji catalog: %v", err)
+		}
 	}
 	if inv.Bools["json"] {
 		return map[string]any{"reactions": reactions, "emoji": emoji}, nil
@@ -135,4 +141,14 @@ func (d Deps) reactionsList(ctx context.Context, inv clicontract.Invocation) (an
 		b.WriteString(fmt.Sprintf("custom emoji: %s", strings.Join(names, " ")))
 	}
 	return strings.TrimSuffix(b.String(), "\n"), nil
+}
+
+func supportsReactions(client RoomClient) bool {
+	if _, ok := client.(transport.Reactions); !ok {
+		return false
+	}
+	if caps, ok := client.(interface{ HasCapability(string) bool }); ok {
+		return caps.HasCapability("reactions")
+	}
+	return true
 }

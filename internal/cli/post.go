@@ -86,7 +86,11 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 			}
 			postRoom = room.ID
 			if threadOf != "" {
-				t, err := client.CreateThread(ctx, transport.CreateThreadParams{
+				creator, ok := client.(transport.ThreadCreator)
+				if !ok {
+					return UsageErrorf("thread rooms are not supported on this transport"), true
+				}
+				t, err := creator.CreateThread(ctx, transport.CreateThreadParams{
 					ParentRoomID: room.ID,
 					Title:        threadTitle(text),
 				})
@@ -127,8 +131,10 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 		if err != nil {
 			return nil, err
 		}
-		if err := client.JoinRoom(ctx, postRoom); err != nil {
-			return nil, OperationalErrorf("join %s: %v", postRoom, err)
+		if joiner, ok := client.(transport.Joiner); ok {
+			if err := joiner.JoinRoom(ctx, postRoom); err != nil {
+				return nil, OperationalErrorf("join %s: %v", postRoom, err)
+			}
 		}
 
 		if inv.Bools["json"] {

@@ -1,34 +1,14 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
 	"github.com/sdougbrown/whinny/internal/transport"
 )
 
-// RoomClient is the apron surface the CLI commands use; *transport.Client
-// satisfies it.
-type RoomClient interface {
-	PostMessage(ctx context.Context, p transport.PostParams) (transport.PostResult, error)
-	History(ctx context.Context, p transport.HistoryParams) (transport.HistoryResult, error)
-	RoomList(ctx context.Context, p transport.RoomListParams) (transport.RoomListResult, error)
-	CreateThread(ctx context.Context, p transport.CreateThreadParams) (transport.Room, error)
-	JoinRoom(ctx context.Context, roomID string) error
-	// SetReactions sets the caller's complete emoji set on one message;
-	// an empty set clears. A transport without reaction support returns
-	// a usage error.
-	SetReactions(ctx context.Context, messageID string, emojis []string) error
-	// HasCapability reports whether the transport's server advertised
-	// the named capability. A transport without a capability list
-	// returns false.
-	HasCapability(name string) bool
-	// EmojiCatalog lists the custom emoji when the transport offers a
-	// catalog; nil or empty when it does not.
-	EmojiCatalog(ctx context.Context) (map[string]transport.EmojiEntry, error)
-	Close()
-}
+// RoomClient is the transport surface for interactive room commands.
+type RoomClient = transport.Rooms
 
 // RoomErrorKind discriminates a room-resolution failure.
 type RoomErrorKind int
