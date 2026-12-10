@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -67,10 +66,9 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 	}
 	client, owned, err := d.connect(ctx, inv)
 	if err != nil {
-		var uerr *Error
-		if errors.As(err, &uerr) && uerr.Class == ClassUsage {
+		if usage := transportUsageError(err, ""); usage != nil {
 			bucket.Refund()
-			return nil, err
+			return nil, usage
 		}
 		return failSend(err)
 	}
@@ -102,15 +100,9 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 		// the caller got wrong, such as `Unknown message "m9"` for an
 		// id from another room (§4.7 resolves through the caller's
 		// visible messages).
-		var uerr *Error
-		if errors.As(err, &uerr) && uerr.Class == ClassUsage {
+		if usage := transportUsageError(err, "reactions: "); usage != nil {
 			bucket.Refund()
-			return nil, err
-		}
-		var input *transport.InputError
-		if errors.As(err, &input) {
-			bucket.Refund()
-			return nil, UsageErrorf("reactions: %s", input.Message)
+			return nil, usage
 		}
 		return failSend(OperationalErrorf("reactions: %v", err))
 	}

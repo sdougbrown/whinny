@@ -221,8 +221,8 @@ func TestSlackClientCreateThread(t *testing.T) {
 	if err == nil {
 		t.Fatalf("CreateThread: want a usage error, got nil")
 	}
-	if e, ok := err.(*Error); !ok || e.Class != ClassUsage {
-		t.Fatalf("err = %v, want a usage-class error", err)
+	if _, ok := err.(*transport.InputError); !ok {
+		t.Fatalf("err = %v, want a transport input error", err)
 	}
 	if !strings.Contains(err.Error(), "not supported on the Slack transport") {
 		t.Fatalf("err = %q, want the thread-rooms-not-supported text", err)

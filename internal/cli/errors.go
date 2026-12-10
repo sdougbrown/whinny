@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // Class discriminates a CLI error's exit-code class.
@@ -27,6 +30,18 @@ func (e *Error) Error() string { return e.Message }
 // UsageErrorf builds a usage-class error.
 func UsageErrorf(format string, args ...any) error {
 	return &Error{Class: ClassUsage, Message: fmt.Sprintf(format, args...)}
+}
+
+func transportUsageError(err error, prefix string) error {
+	var cliErr *Error
+	if errors.As(err, &cliErr) && cliErr.Class == ClassUsage {
+		return err
+	}
+	var input *transport.InputError
+	if errors.As(err, &input) {
+		return UsageErrorf("%s%s", prefix, input.Message)
+	}
+	return nil
 }
 
 // OperationalErrorf builds an operational-class error.

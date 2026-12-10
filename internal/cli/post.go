@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -91,10 +90,9 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 			// Connect-stage usage errors (missing slack token,
 			// unknown transport) are caller mistakes, not bad send
 			// outcomes: refund without counting toward the breaker.
-			var uerr *Error
-			if errors.As(err, &uerr) && uerr.Class == ClassUsage {
+			if usage := transportUsageError(err, ""); usage != nil {
 				bucket.Refund()
-				return nil, err
+				return nil, usage
 			}
 			return failSend(err)
 		}
@@ -127,10 +125,9 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 				// caller mistake, not a bad send outcome: refund
 				// without counting toward the breaker, matching
 				// ResolveRoom.
-				var uerr *Error
-				if errors.As(err, &uerr) && uerr.Class == ClassUsage {
+				if usage := transportUsageError(err, ""); usage != nil {
 					bucket.Refund()
-					return nil, err
+					return nil, usage
 				}
 				return failSend(OperationalErrorf("create thread: %v", err))
 			}

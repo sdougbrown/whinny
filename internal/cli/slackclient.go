@@ -143,7 +143,7 @@ func (c *SlackClient) History(ctx context.Context, p transport.HistoryParams) (t
 // CreateThread is a usage error: Slack threads are not rooms, so the
 // --thread-of flow has no Slack equivalent.
 func (c *SlackClient) CreateThread(_ context.Context, _ transport.CreateThreadParams) (transport.Room, error) {
-	return transport.Room{}, UsageErrorf("thread rooms are not supported on the Slack transport (Slack threads are not rooms)")
+	return transport.Room{}, &transport.InputError{Message: "thread rooms are not supported on the Slack transport (Slack threads are not rooms)"}
 }
 
 // JoinRoom is a no-op: posting to a Slack channel the bot is in
