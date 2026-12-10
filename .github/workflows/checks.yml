@@ -35,6 +35,7 @@ jobs:
           tar -xzf "whinny_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz" -C "$stage"
           test -f "$stage/README.md"
           test -f "$stage/LICENSE"
+          test -f "$stage/docs/reference.md"
           version="$(jq -er '.version' metadata.json)"
           actual="$("$stage/whinny" version)"
           if [[ "$actual" != "whinny $version" ]]; then
