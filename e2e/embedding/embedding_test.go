@@ -88,7 +88,7 @@ func TestEmbeddedBinary(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
-		cmd.Env = append(os.Environ(), "WHINNY_DB="+filepath.Join(dir, "state.db"), "WHINNY_TRANSPORT=fixture", "WHINNY_CONFIG="+filepath.Join(dir, "daemon.json"))
+		cmd.Env = append(os.Environ(), "WHINNY_DB="+filepath.Join(dir, "state.db"), "WHINNY_TRANSPORT=fixture", "WHINNY_CONFIG="+filepath.Join(dir, "daemon.json"), "WHINNY_FIXTURE_TOKEN=fixture-token")
 		out, err := cmd.Output()
 		if err != nil {
 			if exit, ok := err.(*exec.ExitError); ok {
