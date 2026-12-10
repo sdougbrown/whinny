@@ -200,13 +200,13 @@ func TestReactionsHandlerListWithoutRoom(t *testing.T) {
 func TestReactionsHandlerSlackRefusal(t *testing.T) {
 	// The slack transport's SetReactions refusal is a usage error; the
 	// handler must refund the rate token for it (no breaker count).
-	d, _, _ := reactionsDeps(t)
-	sc := &refusingClient{}
+	d, c, _ := reactionsDeps(t)
+	sc := &refusingClient{fakeClient: *c}
 	d.Client = sc
 	d.Env = func(string) string { return "" }
 	_, err := d.ReactionsHandler(context.Background(), inv("reactions", []string{"👍"}, map[string]string{"room": "r1", "message": "m1"}, nil), nil)
-	if err == nil {
-		t.Fatal("reactions on refusing client succeeded")
+	if e, ok := err.(*Error); !ok || e.Class != ClassUsage || e.Message != "reactions: reactions are not supported on the Slack transport yet" {
+		t.Fatalf("error = %v, want the Slack refusal as a usage error", err)
 	}
 	v, err := d.Store.GetMeta(context.Background(), store.MetaPostFailures)
 	if err != nil {
