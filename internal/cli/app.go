@@ -23,7 +23,7 @@ import (
 const Name = "whinny"
 
 // Version is the CLI version; release builds set it via -ldflags.
-var Version = "0.1.0"
+var Version = "devel"
 
 // Deps carries the runtime dependencies the handlers use.
 type Deps struct {
@@ -117,7 +117,7 @@ func App(d Deps) *clicontract.App {
 	self = &clicontract.App{
 		Name:        Name,
 		Version:     Version,
-		RootShort:   "talk to apron rooms from the command line",
+		RootShort:   "connect agents to chat rooms",
 		ErrorPrefix: Name,
 		// The daemon command installs its own SIGINT/SIGTERM wiring so it
 		// can exit 0 on shutdown; the library stays out of the way for

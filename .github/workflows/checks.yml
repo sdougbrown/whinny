@@ -1,0 +1,43 @@
+name: Checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -race ./...
+      - name: Build release archives without publishing
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: v2.15.4
+          args: release --snapshot --clean
+      - name: Verify checksums and packaged version
+        working-directory: dist
+        run: |
+          sha256sum --check checksums.txt
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          tar -xzf "whinny_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz" -C "$stage"
+          test -f "$stage/README.md"
+          test -f "$stage/LICENSE"
+          version="$(jq -er '.version' metadata.json)"
+          actual="$("$stage/whinny" version)"
+          if [[ "$actual" != "whinny $version" ]]; then
+            printf 'Expected whinny %s, got %s\n' "$version" "$actual" >&2
+            exit 1
+          fi

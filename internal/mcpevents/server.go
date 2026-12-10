@@ -71,6 +71,7 @@ type Reply struct {
 type Server struct {
 	cfg               Config
 	path              string
+	version           string
 	now               func() time.Time
 	post              func(context.Context, subscription, string, any, any) error
 	queue             chan Reply
@@ -80,7 +81,7 @@ type Server struct {
 	verificationCount int
 }
 
-func Open(configPath, statePath string) (*Server, error) {
+func Open(configPath, statePath, version string) (*Server, error) {
 	f, err := os.Open(configPath)
 	if err != nil {
 		return nil, err
@@ -106,7 +107,7 @@ func Open(configPath, statePath string) (*Server, error) {
 			}
 		}
 	}
-	s := &Server{cfg: cfg, path: statePath, now: time.Now, queue: make(chan Reply, 128), subs: map[string]subscription{}}
+	s := &Server{cfg: cfg, path: statePath, version: version, now: time.Now, queue: make(chan Reply, 128), subs: map[string]subscription{}}
 	s.post = makePoster()
 	if info, err := os.Lstat(statePath); err == nil {
 		if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
@@ -351,7 +352,7 @@ func randomID() string {
 func (s *Server) handle(ctx context.Context, owner string, req rpcRequest) (any, int, string) {
 	switch req.Method {
 	case "initialize":
-		return map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"events": map[string]any{}}, "serverInfo": map[string]string{"name": "whinny", "version": "0.1.0"}}, 0, ""
+		return map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"events": map[string]any{}}, "serverInfo": map[string]string{"name": "whinny", "version": s.version}}, 0, ""
 	case "ping":
 		return map[string]any{}, 0, ""
 	case "events/list":
