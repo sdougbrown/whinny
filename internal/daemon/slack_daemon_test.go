@@ -18,7 +18,7 @@ import (
 // fakeSlackAPI plays the Web API endpoints the Slack link calls,
 // including apps.connections.open (the Socket Mode open call shares
 // the one base URL).
-func newFakeSlackAPI(t *testing.T, wsURL string) *httptest.Server {
+func newFakeSlackAPI(t *testing.T, wsURL, history string) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -30,7 +30,7 @@ func newFakeSlackAPI(t *testing.T, wsURL string) *httptest.Server {
 		case "/conversations.list":
 			w.Write([]byte(`{"ok":true,"channels":[{"id":"C1","name":"general"}]}`))
 		case "/conversations.history":
-			w.Write([]byte(`{"ok":true,"messages":[]}`))
+			w.Write([]byte(`{"ok":true,"messages":[` + history + `]}`))
 		default:
 			w.Write([]byte(`{"ok":false,"error":"not_mocked"}`))
 		}
@@ -99,7 +99,7 @@ func waitWatchNote(t *testing.T, st *store.Store, note string) store.Watch {
 // daemon's copy so the firebreak and the evaluation both see it.
 func TestSlackSelfIDReachesDaemon(t *testing.T) {
 	ws := newFakeSlackWS(t)
-	api := newFakeSlackAPI(t, ws.url)
+	api := newFakeSlackAPI(t, ws.url, `{"user":"U1","text":"<@U9> history owner","ts":"1700000000.000010"}, {"user":"U1","bot_id":"B2","text":"<@U9> history bot","ts":"1700000000.000020"}`)
 
 	cfg := Config{
 		Agent:     "squire",
@@ -107,6 +107,8 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 		BotToken:  "xoxb-test",
 		AppToken:  "xapp-test",
 		Self:      wake.Self{}, // empty: the daemon must resolve it
+		Owner:     "U1",
+		Peers:     wake.Peers{"U1": {Name: "Named Owner"}},
 		ExecCmd:   []string{"true"},
 	}
 	dlv := newFakeDeliverer()
@@ -140,6 +142,26 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 		t.Fatal("timed out waiting for the socket to connect")
 	}
 
+	deliveryIndex := 0
+	assertDelivery := func(wantText, wantTrust string) {
+		t.Helper()
+		select {
+		case <-dlv.nowc:
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for delivery")
+		}
+		dlv.mu.Lock()
+		env := dlv.got[deliveryIndex].env
+		dlv.mu.Unlock()
+		deliveryIndex++
+		header, _, _ := strings.Cut(env.Text, "\n")
+		if env.From != "U1" || !strings.Contains(header, ` kind=mention `) || !strings.Contains(header, ` from=U1 `) || !strings.Contains(header, ` name="Named Owner" trust=`+wantTrust+"]") || !strings.Contains(env.Text, wantText) {
+			t.Errorf("delivery = %+v, want mention %q from U1, name Named Owner, trust %s", env, wantText, wantTrust)
+		}
+	}
+	assertDelivery("history owner", "owner")
+	assertDelivery("history bot", "bot")
+
 	// Firebreak: a self-post (the bot's own bot_message, with a
 	// thread_ts) arms a thread subscription only when the daemon's
 	// self id matches the resolved id.
@@ -159,10 +181,12 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 		"type": "app_mention", "channel": "C1", "user": "U1",
 		"text": "<@U9> do the thing", "ts": "1700000000.000200",
 	})
-	d := dlv.wait(t)
-	if !strings.Contains(d.env.Text, "kind=mention") {
-		t.Errorf("envelope = %q, want a mention wake", d.env.Text)
-	}
+	assertDelivery("do the thing", "owner")
+	ws.push(t, conn, "e3", map[string]any{
+		"type": "app_mention", "channel": "C1", "user": "U1", "bot_id": "B2",
+		"text": "<@U9> live bot", "ts": "1700000000.000300",
+	})
+	assertDelivery("live bot", "bot")
 
 	cancel()
 	select {
@@ -177,7 +201,7 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 
 func TestSlackReplyObserver(t *testing.T) {
 	ws := newFakeSlackWS(t)
-	api := newFakeSlackAPI(t, ws.url)
+	api := newFakeSlackAPI(t, ws.url, "")
 	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)

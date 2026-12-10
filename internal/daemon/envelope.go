@@ -80,6 +80,41 @@ func ReactionEnvelope(rec apronws.ReactionsRecord) Envelope {
 	return Envelope{Text: b.String(), From: from}
 }
 
+func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool) Envelope {
+	peer := c.Peers[from.UserID]
+	name := from.Name
+	if name == "" {
+		name = peer.Name
+	}
+	trust := "other"
+	if fromBot || peer.IsBot {
+		trust = "bot"
+	} else if from.UserID != "" && c.Owner != "" && from.UserID == c.Owner {
+		trust = "owner"
+	}
+	fields := ""
+	if name != "" {
+		fields += " name=" + quoteHeader(name)
+	}
+	fields += " trust=" + trust
+	i := strings.IndexByte(env.Text, '\n')
+	if i > 0 && env.Text[i-1] == ']' {
+		env.Text = env.Text[:i-1] + fields + env.Text[i-1:]
+	}
+	return env
+}
+
+func (c Config) reactionEnvelope(rec apronws.ReactionsRecord) Envelope {
+	first := rec.Reactions[0].From
+	for _, set := range rec.Reactions[1:] {
+		if set.From.UserID != first.UserID {
+			c.Owner = ""
+			break
+		}
+	}
+	return c.senderEnvelope(ReactionEnvelope(rec), wake.From{UserID: first.UserID, Name: first.Name}, false)
+}
+
 // ExpiryEnvelope builds the wake envelope for a watch that expired
 // without matching: the header carries the expired watch's id and note,
 // and the text is fixed.

@@ -435,9 +435,9 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 		return nil, false
 	}
 	if d.cfg.Mode == ModeShared {
-		return d.handleSharedLocked(ctx, m, ev.ImageURL), false
+		return d.handleSharedLocked(ctx, m, ev.ImageURL, ev.FromBot), false
 	}
-	return nil, d.handleResidentLocked(ctx, m, ev.ImageURL, author, authorOK, authorErr)
+	return nil, d.handleResidentLocked(ctx, m, ev.ImageURL, ev.FromBot, author, authorOK, authorErr)
 }
 
 // handleReaction evaluates one reaction-set event (apron §4.7): a
@@ -504,7 +504,7 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 	if err := d.store.SetCursor(ctx, ev.RoomID, ev.Cursor); err != nil {
 		log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
 	}
-	payload, err := encodePayload(ReactionEnvelope(rec))
+	payload, err := encodePayload(d.cfg.reactionEnvelope(rec))
 	if err != nil {
 		log.Printf("daemon: encode wake: %v", err)
 		d.procMu.Unlock()
@@ -549,7 +549,7 @@ func (d *daemon) subscribeOwnThread(ctx context.Context, roomID, threadID string
 // The reply target's author is pre-resolved by the caller (outside
 // procMu); the HistoryLookup returns that value without touching the
 // network. It reports whether a wake was enqueued (a flush is owed).
-func (d *daemon) handleResidentLocked(ctx context.Context, m wake.Msg, imageURL string, author string, authorOK bool, authorErr error) bool {
+func (d *daemon) handleResidentLocked(ctx context.Context, m wake.Msg, imageURL string, fromBot bool, author string, authorOK bool, authorErr error) bool {
 	msg := m
 	watches := d.roomWatches(ctx, m.RoomID)
 	var resident []store.Watch
@@ -576,7 +576,7 @@ func (d *daemon) handleResidentLocked(ctx context.Context, m wake.Msg, imageURL 
 	if !dec.Wake {
 		return false
 	}
-	env := BuildEnvelope(dec, msg)
+	env := d.cfg.senderEnvelope(BuildEnvelope(dec, msg), msg.From, fromBot)
 	env.ImageURL = imageURL
 	payload, err := encodePayload(env)
 	if err != nil {
@@ -662,7 +662,7 @@ type sharedHit struct {
 // gone. Only watches whose owner has a delivery callback are evaluated:
 // a resident-owned watch has no callback and must not be fired (or its
 // once-watch consumed) by a shared daemon.
-func (d *daemon) handleSharedLocked(ctx context.Context, m wake.Msg, imageURL string) []sharedHit {
+func (d *daemon) handleSharedLocked(ctx context.Context, m wake.Msg, imageURL string, fromBot bool) []sharedHit {
 	msg := m
 	var watches []store.Watch
 	for _, w := range d.roomWatches(ctx, m.RoomID) {
@@ -687,7 +687,7 @@ func (d *daemon) handleSharedLocked(ctx context.Context, m wake.Msg, imageURL st
 			Reason:  hit.Note,
 			Watches: []wake.WatchHit{hit},
 		}
-		env := BuildEnvelope(hitDec, msg)
+		env := d.cfg.senderEnvelope(BuildEnvelope(hitDec, msg), msg.From, fromBot)
 		env.ImageURL = imageURL
 		out = append(out, sharedHit{owner: hit.Owner, env: env, cmd: d.ownerCommand(ctx, hit.Owner)})
 	}
