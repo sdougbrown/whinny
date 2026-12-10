@@ -2,7 +2,6 @@ package slacklink
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
@@ -41,7 +40,5 @@ func OpenTransport(ctx context.Context, settings transport.Settings) (transport.
 			return nil, err
 		}
 	}
-	return &provider{SlackClient: NewSlackClient(api, func(format string, args ...any) error {
-		return &transport.InputError{Message: fmt.Sprintf(format, args...)}
-	}), slackLink: link}, nil
+	return &provider{SlackClient: NewSlackClient(api), slackLink: link}, nil
 }

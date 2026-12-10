@@ -7,7 +7,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -96,9 +95,8 @@ func (d Deps) connect(ctx context.Context, inv clicontract.Invocation) (RoomClie
 	}
 	client, err := provider.Open(ctx, settings)
 	if err != nil {
-		var input *transport.InputError
-		if errors.As(err, &input) {
-			return nil, false, UsageErrorf("%s", input)
+		if usage := transportUsageError(err, ""); usage != nil {
+			return nil, false, usage
 		}
 		endpoint := settings.URL
 		if endpoint == "" {

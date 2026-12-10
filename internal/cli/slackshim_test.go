@@ -8,5 +8,5 @@ import (
 type SlackClient = slacklink.SlackClient
 
 func NewSlackClient(api *slack.Client) *SlackClient {
-	return slacklink.NewSlackClient(api, UsageErrorf)
+	return slacklink.NewSlackClient(api)
 }

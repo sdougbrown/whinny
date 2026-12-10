@@ -20,8 +20,7 @@ import (
 // join). NotJoined holds the channels the bot is not a member of
 // (is_member false), so room resolution by id still reaches them.
 type SlackClient struct {
-	api         *slack.Client
-	usageErrorf func(string, ...any) error
+	api *slack.Client
 	// selfMu guards the bot identity resolved lazily by History so
 	// bot-authored messages attribute the same way the daemon
 	// attributes them (shared slack.AuthorID rule).
@@ -31,8 +30,8 @@ type SlackClient struct {
 }
 
 // NewSlackClient wraps a Slack Web API client as a RoomClient.
-func NewSlackClient(api *slack.Client, usageErrorf func(string, ...any) error) *SlackClient {
-	return &SlackClient{api: api, usageErrorf: usageErrorf}
+func NewSlackClient(api *slack.Client) *SlackClient {
+	return &SlackClient{api: api}
 }
 
 // PostMessage posts p.Body.Text to the channel p.RoomID, threading it
@@ -144,7 +143,7 @@ func (c *SlackClient) History(ctx context.Context, p transport.HistoryParams) (t
 // CreateThread is a usage error: Slack threads are not rooms, so the
 // --thread-of flow has no Slack equivalent.
 func (c *SlackClient) CreateThread(_ context.Context, _ transport.CreateThreadParams) (transport.Room, error) {
-	return transport.Room{}, c.usageErrorf("thread rooms are not supported on the Slack transport (Slack threads are not rooms)")
+	return transport.Room{}, &transport.InputError{Message: "thread rooms are not supported on the Slack transport (Slack threads are not rooms)"}
 }
 
 // JoinRoom is a no-op: posting to a Slack channel the bot is in
@@ -156,7 +155,7 @@ func (c *SlackClient) JoinRoom(_ context.Context, _ string) error { return nil }
 // Unicode-to-name mapping has no Slack-side API surface worth
 // replicating here.
 func (c *SlackClient) SetReactions(_ context.Context, _ string, _ []string) error {
-	return c.usageErrorf("reactions are not supported on the Slack transport yet")
+	return &transport.InputError{Message: "reactions are not supported on the Slack transport yet"}
 }
 
 // HasCapability is false: Slack has no apron capability list.
