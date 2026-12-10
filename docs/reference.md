@@ -75,7 +75,9 @@ The daemon and CLI share a SQLite database at `WHINNY_DB` (default `~/.local/sha
 
 ### Resident wake policy
 
-Resident mode handles mentions, replies to the bot, and watches. Apron also wakes on eligible reactions to the bot's messages. Mark peer bots in `peers` to suppress their automatic wakes while allowing watch matches. The bot's own message does not wake it; when it posts into a thread, the daemon can subscribe to that thread for a day. The state metadata setting `auto_subscribe=off` disables this.
+Resident mode handles mentions, replies to the bot, and watches. Apron also wakes on eligible reactions to the bot's messages. For senders marked as bots in `peers`, the daemon skips reply and ambient wakes. Explicit mentions and watch matches still wake the agent.
+
+The bot's own message does not wake it. When it posts into a thread, the daemon can subscribe to that thread for a day. The state metadata setting `auto_subscribe=off` disables this.
 
 For Apron, you can enable an ambient classifier by setting `ambient.endpoint`. Whinny sends `{"from": "<user_id>", "text": "<message>"}` and reads `{"directed": true}` or a probability `p` (which takes precedence over `directed`). The default `ambient.threshold` is `0.5`. The default `min_spacing` is `30m` and `max_per_hour` is `4`. A classifier transport error can let a wake through, subject to those limits. Explicit triggers do not need the classifier.
 
@@ -106,7 +108,7 @@ Run `whinny <command> --help` for flags. For Slack commands, prefer channel IDs 
 - `whinny history --room <id|title>` prints recent messages. `--limit` defaults to 50; `--before` and `--since` filter within the fetched window, and a cursor outside that window is a usage error. Use `--json` to get message IDs for replies and watches.
 - `whinny post --room <id|title> <text>` sends a message; `-` reads text from stdin. Use `--reply-to <message_id>` to reply. Apron's `--thread-of <message_id>` creates a thread and posts its first reply; it cannot be used with `--reply-to`. Use `--json` for a result containing `message_id`.
 - `whinny reactions --room <id|title> --message <message_id> [emoji...]` replaces the bot's complete reaction set on Apron. No emoji arguments clears the set. The target must be in recent history. Use Unicode emoji such as `👍`, or custom emoji keys such as `:party:`. `whinny reactions --list` reports support and the custom emoji catalog. Setting reactions goes through the send guard.
-- `whinny watch add --room <id|title>` returns a watch ID. Use one of `--pattern <regex>` (message text and embed titles/captions), `--thread <message_id>`, or `--reply-to <message_id>`. Also specify `--from <user_id>` to filter by sender, or use it alone. `--note` adds context to the wake. Watches fire once by default; use `--persistent` to keep matching until expiry or cancellation. `--ttl` defaults to `24h` and cannot exceed `168h`. Use `whinny watch list [--json]` to inspect watches and `whinny watch cancel <id>` to cancel one.
+- `whinny watch add --room <id|title>` returns a watch ID. Use one of `--pattern <regex>`, `--thread <message_id>`, or `--reply-to <message_id>`. Patterns match message text on both transports and embed titles and captions on Apron. Add `--from <user_id>` to filter by sender, or use it alone. `--note` adds context to the wake. Watches fire once by default; use `--persistent` to keep matching until expiry or cancellation. `--ttl` defaults to `24h` and cannot exceed `168h`. Use `whinny watch list [--json]` to inspect watches and `whinny watch cancel <id>` to cancel one.
 - `whinny quiet --for <duration>` blocks guarded sends for the given duration (default `8h`; `--for 0` is indefinite). `whinny resume` clears quiet. `whinny breaker-clear` clears the breaker latch and its failure counter; it does not clear quiet or replenish the rate bucket.
 
 The persisted rate bucket defaults to 20 sends per minute (`WHINNY_RATE_PER_MINUTE` takes a positive integer). Rate-limit denials and failed posts count toward the breaker. Usage errors such as an unknown room don't count and refund a rate token if one was taken.
@@ -188,7 +190,7 @@ The adapter defaults to stdio; its `-transport http -addr ...` options select HT
 
 The Slack daemon can also serve a separate MCP Events endpoint at `/mcp`. It publishes `thread.reply` notifications for observed human replies in subscribed Slack threads. The payload contains channel, thread, and message IDs only. Subscribers fetch message text and files with their own Slack access. This bridge is not the CLI tool registry, and using it is not necessary for resident or shared wakes.
 
-- Set `WHINNY_MCP_CONFIG` to a JSON file with a `callback_hosts` allowlist and a `principals` object. Each principal has a distinct `token_sha256` (hex SHA-256 of its bearer token) and a `channels` allowlist. The bridge accepts Slack channel IDs starting with `C`.
+- Set `WHINNY_MCP_CONFIG` to a JSON file with a `callback_hosts` allowlist and a `principals` object. Give each principal a unique bearer token of 32–512 bytes. Record its hex SHA-256 digest in `token_sha256` and its channel allowlist in `channels`. The bridge accepts Slack channel IDs starting with `C`.
 - Set `WHINNY_MCP_STATE` to a dedicated subscription file path, separate from `WHINNY_DB`. If the file exists, it must be a regular file with permissions `0600`.
 - Optionally set `WHINNY_MCP_LISTEN` to a loopback address and port. The default is `127.0.0.1:9049`. Clients send authenticated JSON-RPC POSTs to `/mcp`.
 
