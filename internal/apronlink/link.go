@@ -135,9 +135,9 @@ func (l *apronLink) Post(ctx context.Context, roomID, text, replyTo string) (str
 	return res.MessageID, nil
 }
 
-// History fetches a room's history and keeps the messages strictly
+// Replay fetches a room's history and keeps the messages strictly
 // newer than the after cursor, oldest first.
-func (l *apronLink) History(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
+func (l *apronLink) Replay(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
 	res, err := l.client.History(ctx, apronws.HistoryParams{RoomID: roomID, Limit: limit})
 	if err != nil {
 		return nil, err

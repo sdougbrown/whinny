@@ -28,10 +28,10 @@ type Link interface {
 	// Post sends text to a room, optionally as a reply; returns the
 	// message id.
 	Post(ctx context.Context, roomID, text, replyTo string) (string, error)
-	// History returns message and reaction events for a room strictly
+	// Replay returns message and reaction events for a room strictly
 	// newer than after (a cursor; 0 = from the start), oldest first,
 	// capped. Reaction events carry the full record in Rec.
-	History(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error)
+	Replay(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error)
 	// Rooms lists the rooms the bot is in.
 	Rooms(ctx context.Context) ([]RoomRef, error)
 }

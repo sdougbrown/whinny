@@ -68,7 +68,7 @@ func (h *historyCache) lookup(ctx context.Context, roomID, messageID string) (st
 		return e.author, e.ok, nil
 	}
 	h.mu.Unlock()
-	events, err := h.link.History(ctx, roomID, 0, HistoryLookupLimit)
+	events, err := h.link.Replay(ctx, roomID, 0, HistoryLookupLimit)
 	if err != nil {
 		// An error is not cached: the next reply gets a fresh chance.
 		return "", false, err

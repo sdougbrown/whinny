@@ -166,10 +166,10 @@ func (l *slackLink) Post(ctx context.Context, roomID, text, replyTo string) (str
 	return res.TS, nil
 }
 
-// History fetches a channel's history and keeps the messages strictly
+// Replay fetches a channel's history and keeps the messages strictly
 // newer than the after cursor (a ts in microseconds), oldest first.
 // Slack's oldest param is inclusive, so the filter is applied here.
-func (l *slackLink) History(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
+func (l *slackLink) Replay(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
 	res, err := l.api.ConversationsHistory(ctx, slack.HistoryParams{
 		Channel: roomID,
 		Oldest:  slack.CursorToTS(after),

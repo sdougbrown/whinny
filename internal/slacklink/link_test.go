@@ -216,7 +216,7 @@ func TestSlackHistory(t *testing.T) {
 	if err := l.Identify(context.Background()); err != nil {
 		t.Fatalf("Identify: %v", err)
 	}
-	events, err := l.History(context.Background(), "C1", slack.TSToCursor("1700000000.000100"), 50)
+	events, err := l.Replay(context.Background(), "C1", slack.TSToCursor("1700000000.000100"), 50)
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestSlackHistoryImageURL(t *testing.T) {
 	t.Cleanup(srv.Close)
 	l := New(slack.NewClient("xoxb-test", slack.WithBaseURL(srv.URL)), nil)
 
-	evs, err := l.History(context.Background(), "C1", 0, 20)
+	evs, err := l.Replay(context.Background(), "C1", 0, 20)
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}

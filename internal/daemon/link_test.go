@@ -108,7 +108,7 @@ func (f *fakeLink) Post(_ context.Context, roomID, text, replyTo string) (string
 	return "posted-1", nil
 }
 
-func (f *fakeLink) History(_ context.Context, roomID string, after int64, _ int) ([]LinkEvent, error) {
+func (f *fakeLink) Replay(_ context.Context, roomID string, after int64, _ int) ([]LinkEvent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []LinkEvent

@@ -329,7 +329,7 @@ func (d *daemon) catchUp(ctx context.Context) {
 			log.Printf("daemon: catch-up cursor %s: %v", room.ID, err)
 			continue
 		}
-		events, err := d.link.History(ctx, room.ID, cursor, catchUpLimit)
+		events, err := d.link.Replay(ctx, room.ID, cursor, catchUpLimit)
 		if err != nil {
 			log.Printf("daemon: catch-up history %s: %v", room.ID, err)
 			continue

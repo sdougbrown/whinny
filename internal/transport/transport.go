@@ -1,0 +1,34 @@
+package transport
+
+import "context"
+
+type Rooms interface {
+	PostMessage(context.Context, PostParams) (PostResult, error)
+	History(context.Context, HistoryParams) (HistoryResult, error)
+	RoomList(context.Context, RoomListParams) (RoomListResult, error)
+	Close()
+}
+
+type Joiner interface {
+	JoinRoom(context.Context, string) error
+}
+
+type ThreadCreator interface {
+	CreateThread(context.Context, CreateThreadParams) (Room, error)
+}
+
+type Reactions interface {
+	SetReactions(context.Context, string, []string) error
+}
+
+type Transport interface {
+	Rooms
+	Link
+}
+
+type Settings struct {
+	URL, Token, BotToken, AppToken, SlackBaseURL string
+	Listen                                       bool
+}
+
+type Open func(context.Context, Settings) (Transport, error)
