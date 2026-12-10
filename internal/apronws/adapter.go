@@ -38,15 +38,6 @@ func (c RoomClient) History(ctx context.Context, p transport.HistoryParams) (tra
 	return out, nil
 }
 
-func (c RoomClient) SetReactions(ctx context.Context, msg string, emojis []string) error {
-	err := c.Client.SetReactions(ctx, msg, emojis)
-	var refused *Error
-	if errors.As(err, &refused) && refused.Code == CodeInvalidParams {
-		return &transport.InputError{Message: refused.Message}
-	}
-	return err
-}
-
 func Reaction(r ReactionsRecord) transport.ReactionsRecord {
 	return r.ReactionsRecord
 }

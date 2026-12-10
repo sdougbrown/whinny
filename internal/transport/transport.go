@@ -51,8 +51,3 @@ type Provider struct {
 	Images  func(Settings) (ImageFetcher, error)
 	ToolEnv []string
 }
-
-// InputError reports invalid caller-controlled transport settings or arguments.
-type InputError struct{ Message string }
-
-func (e *InputError) Error() string { return e.Message }
