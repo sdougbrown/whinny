@@ -50,7 +50,7 @@ func testServer(t *testing.T) (*Server, string) {
 	if err = f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(config, filepath.Join(dir, "state.json"))
+	s, err := Open(config, filepath.Join(dir, "state.json"), "devel")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	if got := readID(); got != id || len(s.subs) != 1 {
 		t.Fatal("refresh duplicated subscription")
 	}
-	reopened, err := Open(config, s.path)
+	reopened, err := Open(config, s.path, "devel")
 	if err != nil || len(reopened.subs) != 1 {
 		t.Fatalf("restart: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestOversizeSnapshotPreservesReadableState(t *testing.T) {
 	if err == nil {
 		t.Fatal("saved an unreadable snapshot")
 	}
-	reopened, err := Open(config, s.path)
+	reopened, err := Open(config, s.path, "devel")
 	if err != nil || len(reopened.subs) != 1 || len(s.subs) != 1 ||
 		reopened.subs[retained.ID] != retained || s.subs[retained.ID] != retained {
 		t.Fatalf("previous state was not preserved: %v", err)
@@ -511,7 +511,7 @@ func TestOpenRejectsInvalidConfigAndState(t *testing.T) {
 	t.Run("two principals sharing one token hash", func(t *testing.T) {
 		cfg := validCfg()
 		cfg.Principals["bob"] = Principal{TokenSHA256: hash(alice), Channels: []string{"CB1"}}
-		_, err := Open(writeConfig(t, cfg), filepath.Join(t.TempDir(), "state.json"))
+		_, err := Open(writeConfig(t, cfg), filepath.Join(t.TempDir(), "state.json"), "devel")
 		if err == nil {
 			t.Fatal("Open succeeded, want an error")
 		}
@@ -523,7 +523,7 @@ func TestOpenRejectsInvalidConfigAndState(t *testing.T) {
 	t.Run("invalid channel id in the ACL", func(t *testing.T) {
 		cfg := validCfg()
 		cfg.Principals["alice"] = Principal{TokenSHA256: hash(alice), Channels: []string{"general"}}
-		_, err := Open(writeConfig(t, cfg), filepath.Join(t.TempDir(), "state.json"))
+		_, err := Open(writeConfig(t, cfg), filepath.Join(t.TempDir(), "state.json"), "devel")
 		if err == nil {
 			t.Fatal("Open succeeded, want an error")
 		}
@@ -537,7 +537,7 @@ func TestOpenRejectsInvalidConfigAndState(t *testing.T) {
 		if err := os.WriteFile(state, []byte(`{}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Open(writeConfig(t, validCfg()), state)
+		_, err := Open(writeConfig(t, validCfg()), state, "devel")
 		if err == nil {
 			t.Fatal("Open succeeded, want an error")
 		}
@@ -557,7 +557,7 @@ func TestOpenRejectsInvalidConfigAndState(t *testing.T) {
 		if err := os.WriteFile(state, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err = Open(writeConfig(t, validCfg()), state)
+		_, err = Open(writeConfig(t, validCfg()), state, "devel")
 		if err == nil {
 			t.Fatal("Open succeeded, want an error")
 		}

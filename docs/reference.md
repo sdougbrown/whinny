@@ -1,0 +1,207 @@
+# Whinny operating reference
+
+Start with the [README quickstart](../README.md#connect-to-chat) to connect a bot and see your first wake. Use this page when you need to configure the daemon, wire a harness, or troubleshoot a transport.
+
+## Local Apron enrollment
+
+To sign in as the bot, submit its email address to Apron. Read the six-digit code Apron sends, then submit that code on the same connection to get a session token. Whinny does not enroll the identity for you.
+
+For local testing, build and run `aprond` from an `apron-server-go` checkout. Use log-delivered codes only on a local test server:
+
+```sh
+go build -o aprond ./cmd/aprond
+./aprond --addr 127.0.0.1:8070 --email.enable --email.sender log > aprond.log 2>&1
+```
+
+From the Whinny checkout, run the test helper in another terminal. Replace the log path with the path from the server checkout:
+
+```sh
+go run ./e2e/aprontool enroll --url ws://127.0.0.1:8070/ws \
+  --email whinny-local@apron.local --user-id whinny-local --name Whinny \
+  --log /path/to/apron-server-go/aprond.log
+```
+
+The helper prints JSON containing `user_id` and `token`. Put the ID in the daemon config and pass the token through `WHINNY_TOKEN`. Treat the token as a credential. To run the whole local scenario, see the [end-to-end test](#end-to-end-test).
+
+## Slack app permissions and limits
+
+Enable Socket Mode and give the app-level token the `connections:write` scope. Use bot token scopes for the Slack Web API and bot events. Choose the conversations the bot will monitor:
+
+| Conversation | Bot event | Bot token scopes for listing and history |
+| --- | --- | --- |
+| Public channel | `message.channels` | `channels:read`, `channels:history` |
+| Private channel | `message.groups` | `groups:read`, `groups:history` |
+| Direct message | `message.im` | `im:read`, `im:history` |
+| Group direct message | `message.mpim` | `mpim:read`, `mpim:history` |
+
+Add `app_mentions:read` for `app_mention` and `chat:write` to post. If you want the feed to fetch Slack file images, add `files:read`. Reinstall the app after changing its scopes. Invite the bot to the channels it needs to read and post in. The CLI doesn't join Slack channels for you.
+
+Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` and `whinny reactions` are Apron-only.
+
+The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. The Slack transport does not produce reaction wakes or use the ambient classifier.
+
+Live group direct messages can produce wakes, but the Slack bot-token room listing omits them. Don't rely on room lookup or catch-up for those conversations. More generally, incoming events and history catch-up do not guarantee a wake for every message.
+
+## Daemon configuration
+
+Whinny checks `--config` first, then `WHINNY_CONFIG`, then `~/.config/whinny/daemon.json`. An explicit path must exist. Keep tokens out of the config file. For example:
+
+```json
+{
+  "agent": "deploy-agent",
+  "transport": "apron",
+  "mode": "resident",
+  "deliver": "exec",
+  "exec_cmd": ["/usr/local/bin/notify-deploy-agent"],
+  "self": {"user_id": "whinny-local", "name": "Whinny", "aliases": []},
+  "peers": {"build-bot": {"name": "Build bot", "is_bot": true}}
+}
+```
+
+| Setting | Precedence, highest first |
+| --- | --- |
+| Daemon transport | `--transport`, `WHINNY_TRANSPORT`, `transport`, `apron` |
+| CLI chat transport | `WHINNY_TRANSPORT`, `apron` |
+| Apron endpoint | `--url`, `WHINNY_URL`, `APRON_URL`, `ws://127.0.0.1:8070/ws` |
+| Apron session token | `--token`, `WHINNY_TOKEN`, `APRON_TOKEN` |
+| Slack tokens | `SLACK_BOT_TOKEN` for CLI chat commands; daemon also needs `SLACK_APP_TOKEN` |
+| Daemon mode | `--mode`, `WHINNY_DAEMON_MODE`, `mode`, `resident` |
+| Delivery backend | `--deliver`, `WHINNY_DAEMON_DELIVER`, `deliver`, `exec` |
+| Delivery command or URL | `--exec-cmd` or `--socket-url`, then `exec_cmd` or `socket_url` |
+
+Use the config file to set `agent`, `self`, `peers`, or `ambient`. The default `agent` is `resident`. Apron requires `self.user_id`; Slack resolves it using `auth.test`. `SIGINT` and `SIGTERM` shut down the daemon.
+
+The daemon and CLI share a SQLite database at `WHINNY_DB` (default `~/.local/share/whinny/state.db`). It holds watches, per-room cursors, resident wake queues, and send guard state. Give different bot identities or workspaces separate databases. Keep the daemon and its CLI tools pointed at the same database, including when you run the tools through a harness.
+
+### Resident wake policy
+
+Resident mode handles mentions, replies to the bot, and watches. Apron also wakes on eligible reactions to the bot's messages. For senders marked as bots in `peers`, the daemon skips reply and ambient wakes. Explicit mentions and watch matches still wake the agent.
+
+The bot's own message does not wake it. When it posts into a thread, the daemon can subscribe to that thread for a day. The state metadata setting `auto_subscribe=off` disables this.
+
+For Apron, you can enable an ambient classifier by setting `ambient.endpoint`. Whinny sends `{"from": "<user_id>", "text": "<message>"}` and reads `{"directed": true}` or a probability `p` (which takes precedence over `directed`). The default `ambient.threshold` is `0.5`. The default `min_spacing` is `30m` and `max_per_hour` is `4`. A classifier transport error can let a wake through, subject to those limits. Explicit triggers do not need the classifier.
+
+The resident queue survives a restart, but Whinny does not retry a wake after removing it from the queue. Slow delivery can delay further processing. See [sending and delivery guarantees](../README.md#sending-and-delivery-guarantees).
+
+### Delivery formats
+
+| `--deliver` | What the receiver gets |
+| --- | --- |
+| `exec` or `resume` | The wake envelope on the command's stdin, with a 30-second limit. Both have the same behavior; your command manages the session. The daemon parses `--exec-cmd` into a command and arguments, then runs it without a shell. |
+| `socket` | An HTTP POST to `--socket-url` with `{"text": "<envelope>", "agent": "<agent>"}`. |
+| `feed` | A JSON line on stdout with `text`, `from`, and an optional `image` object with `path` and `media`. |
+
+An envelope is a header followed by the message or expiry text. The daemon double-quotes header values that contain spaces or quotes and escapes characters within the quotes. For example:
+
+```text
+[wake kind=watch id=w7 note="waiting for deploy" room=general from=doug message_id=1795241456365]
+deploy done, all green
+```
+
+When a feed wake has an image and the download succeeds, `image.path` points to a temporary file, not a remote URL. The daemon limits downloads and can evict old files; the paths do not survive a daemon restart. Apron image fetches are same-origin; Slack fetches use the bot token and are restricted to `slack.com` hosts.
+
+## Command reference
+
+Run `whinny <command> --help` for flags. For Slack commands, prefer channel IDs over names.
+
+- `whinny rooms [--json]` lists rooms the bot can see, including rooms it hasn't joined.
+- `whinny history --room <id|title>` prints recent messages. `--limit` defaults to 50; `--before` and `--since` filter within the fetched window, and a cursor outside that window is a usage error. Use `--json` to get message IDs for replies and watches.
+- `whinny post --room <id|title> <text>` sends a message; `-` reads text from stdin. Use `--reply-to <message_id>` to reply. Apron's `--thread-of <message_id>` creates a thread and posts its first reply; it cannot be used with `--reply-to`. Use `--json` for a result containing `message_id`.
+- `whinny reactions --room <id|title> --message <message_id> [emoji...]` replaces the bot's complete reaction set on Apron. No emoji arguments clears the set. The target must be in recent history. Use Unicode emoji such as `👍`, or custom emoji keys such as `:party:`. `whinny reactions --list` reports support and the custom emoji catalog. Setting reactions goes through the send guard.
+- `whinny watch add --room <id|title>` returns a watch ID. Use one of `--pattern <regex>`, `--thread <message_id>`, or `--reply-to <message_id>`. Patterns match message text on both transports and embed titles and captions on Apron. Add `--from <user_id>` to filter by sender, or use it alone. `--note` adds context to the wake. Watches fire once by default; use `--persistent` to keep matching until expiry or cancellation. `--ttl` defaults to `24h` and cannot exceed `168h`. Use `whinny watch list [--json]` to inspect watches and `whinny watch cancel <id>` to cancel one.
+- `whinny quiet --for <duration>` blocks guarded sends for the given duration (default `8h`; `--for 0` is indefinite). `whinny resume` clears quiet. `whinny breaker-clear` clears the breaker latch and its failure counter; it does not clear quiet or replenish the rate bucket.
+
+The persisted rate bucket defaults to 20 sends per minute (`WHINNY_RATE_PER_MINUTE` takes a positive integer). Rate-limit denials and failed posts count toward the breaker. Usage errors such as an unknown room don't count and refund a rate token if one was taken.
+
+## Integrate an agent harness
+
+Use the same chat transport settings from the quickstart. The daemon and agent tools may run in different processes, so configure credentials and `WHINNY_DB` for each. Instruct the agent to treat a wake as a trigger to inspect or act, not as an instruction to reply automatically.
+
+### poo feed
+
+Run `whinny daemon --deliver feed` as a poo feed. This example takes the Apron endpoint, token, and database path from the environment that starts poo. Set the bot identity in the daemon config:
+
+```json
+{
+  "version": 1,
+  "feeds": {
+    "whinny": {
+      "description": "Chat wakes; use the Whinny tools to act on them.",
+      "command": ["whinny", "daemon", "--deliver", "feed", "--config", "/etc/whinny/daemon.json"],
+      "env": {
+        "WHINNY_TRANSPORT": "env:WHINNY_TRANSPORT",
+        "WHINNY_URL": "env:WHINNY_URL",
+        "WHINNY_TOKEN": "env:WHINNY_TOKEN",
+        "WHINNY_DB": "env:WHINNY_DB"
+      },
+      "restart": true,
+      "on_idle": "wake"
+    }
+  }
+}
+```
+
+For Slack, keep the transport and database entries and pass `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` instead of the Apron endpoint and token. The feed environment is scrubbed; the `env` entries pass settings through without putting token values in the manifest. Wakes arrive as `feed:whinny` records, and `on_idle: "wake"` lets a record start an idle session. A profile can declare `feeds: [whinny]` to assert that the feed is present.
+
+Generate the [CLI manifest](#cli-tool-discovery) and point `cli_registry.paths`, `POO_CLI_REGISTRY_PATH`, or `--cli-registry-path` at it so the session sees tools such as `whinny-post` and `whinny-watch-add`.
+
+### Durable sessions
+
+Use a resident daemon and have a wrapper resume a session, for example a pi durable session, on each wake:
+
+```sh
+whinny daemon --mode resident --deliver resume --exec-cmd /usr/local/bin/resume-whinny
+```
+
+`resume-whinny` is your command, not part of Whinny. It reads the envelope from stdin and hands it to the session. Whinny doesn't create, resume, or rotate sessions itself. Watches live in Whinny's database rather than the harness transcript; re-arm a one-shot watch if the next run still needs it.
+
+### One-shot and transient agents
+
+A shared daemon can watch on behalf of several transient runs. It processes watches with owner callbacks rather than applying the resident wake policy. Tell Whinny which executable to invoke when you register the watch:
+
+```sh
+whinny daemon --mode shared --deliver feed
+```
+
+In another terminal, using the same transport and database:
+
+```sh
+whinny watch add --room "$room" --pattern 'build done' \
+  --owner ci-runner --on-fire /usr/local/bin/notify-ci-runner
+```
+
+Shared mode still requires valid daemon settings, including `self.user_id` for Apron. `--deliver feed` satisfies backend validation. The daemon sends each wake to the owner's callback over stdin, not to stdout.
+
+A watch can outlive the process that registered it. Whinny drops failed watch hits but retries failed expiry callbacks on the next sweep. The callback belongs to the owner, not an individual watch. Registering another watch for the same owner updates the command for all of its watches. Let only trusted callers register callbacks against the daemon's database.
+
+### CLI tool discovery
+
+`whinny manifest` prints a [CLI registry](https://github.com/sdougbrown/cli-contract) manifest; `whinny schema` prints the full command schema. To serve the commands as Model Context Protocol (MCP) tools, use the registry's separate adapter:
+
+```sh
+mkdir -p ./registry
+whinny manifest > ./registry/whinny.json
+cli-registry-mcp -registry ./registry
+```
+
+The adapter defaults to stdio; its `-transport http -addr ...` options select HTTP. Configure the adapter to run Whinny with the same transport, credentials, and state database as the daemon. This exposes commands to the harness, not inbound wake events.
+
+## Optional Slack MCP Events bridge
+
+The Slack daemon can also serve a separate MCP Events endpoint at `/mcp`. It publishes `thread.reply` notifications for observed human replies in subscribed Slack threads. The payload contains channel, thread, and message IDs only. Subscribers fetch message text and files with their own Slack access. This bridge is not the CLI tool registry, and using it is not necessary for resident or shared wakes.
+
+- Set `WHINNY_MCP_CONFIG` to a JSON file with a `callback_hosts` allowlist and a `principals` object. Give each principal a unique bearer token of 32–512 bytes. Record its hex SHA-256 digest in `token_sha256` and its channel allowlist in `channels`. The bridge accepts Slack channel IDs starting with `C`.
+- Set `WHINNY_MCP_STATE` to a dedicated subscription file path, separate from `WHINNY_DB`. If the file exists, it must be a regular file with permissions `0600`.
+- Optionally set `WHINNY_MCP_LISTEN` to a loopback address and port. The default is `127.0.0.1:9049`. Clients send authenticated JSON-RPC POSTs to `/mcp`.
+
+Use `events/list` to discover the event and its schemas. Call `events/subscribe` with `name: "thread.reply"`, `channel_id` and the root `thread_ts` in `arguments`, and a `delivery` object with `mode: "webhook"`, `url`, and `secret`. The URL must use HTTPS and match an allowlisted host. Use a `whsec_` secret with a base64-encoded key of 24–64 bytes. The bridge sends a signed verification request; the callback must echo its `challenge` in a JSON response before the bridge saves the subscription. Subscriptions last at most an hour; use the returned `refreshBefore` to renew. Only subscriptions persist, not the pending events. There is no cursor replay. A failed webhook request can be attempted once more, so receivers should deduplicate by event ID.
+
+## End-to-end test
+
+Run `e2e/run.sh` from a source checkout with Go, `curl`, `python3`, and an `apron-server-go` checkout. Set `APRON_SERVER_DIR` if the server checkout isn't at `~/Code/apron-server-go`:
+
+```sh
+APRON_SERVER_DIR="$HOME/Code/apron-server-go" e2e/run.sh
+```
+
+The script builds Whinny, `aprond`, and the Apron test helper. It starts a local server on an ephemeral port and enrolls two identities. It checks mention and reaction wakes, watch hits and expiry, and a quiet refusal that leaves the room unchanged. It uses a temporary directory for state and does not exercise Slack.

@@ -375,6 +375,10 @@ func TestDaemonHandlerWiring(t *testing.T) {
 }
 
 func TestDaemonMCPEventsEndpoint(t *testing.T) {
+	const buildVersion = "1.2.3-test"
+	previousVersion := Version
+	t.Cleanup(func() { Version = previousVersion })
+	Version = buildVersion
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "state.db"))
 	if err != nil {
@@ -408,15 +412,16 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 				t.Fatal("Slack reply observer was not wired")
 			}
 			for _, tc := range []struct {
-				token, origin string
-				status        int
+				token, origin, method string
+				status                int
 			}{
-				{"invalid", "", http.StatusUnauthorized},
-				{token, "https://example.com", http.StatusForbidden},
-				{token, "", http.StatusOK},
+				{"invalid", "", "events/list", http.StatusUnauthorized},
+				{token, "https://example.com", "events/list", http.StatusForbidden},
+				{token, "", "events/list", http.StatusOK},
+				{token, "", "initialize", http.StatusOK},
 			} {
 				req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mcp",
-					strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"events/list"}`))
+					strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+tc.method+`"}`))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -434,11 +439,22 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 				if tc.status == http.StatusOK {
 					var rpc struct {
 						Result struct {
-							Events []struct{ Name string }
+							Events     []struct{ Name string }
+							ServerInfo struct{ Version string }
 						}
 					}
-					if err := json.Unmarshal(body, &rpc); err != nil || len(rpc.Result.Events) != 1 || rpc.Result.Events[0].Name != "thread.reply" {
-						t.Fatalf("discovery response: %s; error %v", body, err)
+					if err := json.Unmarshal(body, &rpc); err != nil {
+						t.Fatalf("%s response: %s; error %v", tc.method, body, err)
+					}
+					switch tc.method {
+					case "events/list":
+						if len(rpc.Result.Events) != 1 || rpc.Result.Events[0].Name != "thread.reply" {
+							t.Fatalf("discovery response: %s", body)
+						}
+					case "initialize":
+						if rpc.Result.ServerInfo.Version != buildVersion {
+							t.Fatalf("server version = %q, want %q", rpc.Result.ServerInfo.Version, buildVersion)
+						}
 					}
 				}
 			}

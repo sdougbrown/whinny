@@ -1,4 +1,4 @@
-// Command whinny talks to apron rooms from the command line.
+// Command whinny connects agents to chat rooms.
 package main
 
 import (
