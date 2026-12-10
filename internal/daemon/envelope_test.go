@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
 )
 

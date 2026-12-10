@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // TestHistoryCacheFeedBounded: feeding more than maxSeen entries keeps

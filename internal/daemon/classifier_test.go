@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 func TestHTTPClassifier(t *testing.T) {

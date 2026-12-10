@@ -6,7 +6,7 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/transport"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // KindMessage is the LinkEvent kind for an inbound chat message. The

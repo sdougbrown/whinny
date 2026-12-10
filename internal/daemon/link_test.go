@@ -14,7 +14,7 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/store"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 func TestApronEventMessageMapping(t *testing.T) {

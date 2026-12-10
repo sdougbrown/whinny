@@ -11,7 +11,7 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
 )
 

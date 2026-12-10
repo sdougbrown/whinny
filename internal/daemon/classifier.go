@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // HTTPClassifier is the ambient classifier client: POST JSON

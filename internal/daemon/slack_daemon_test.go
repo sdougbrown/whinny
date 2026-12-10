@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/sdougbrown/whinny/internal/store"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // fakeSlackAPI plays the Web API endpoints the Slack link calls,
