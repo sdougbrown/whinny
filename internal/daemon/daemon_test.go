@@ -1506,6 +1506,8 @@ func TestClientWithSlackTransportRejected(t *testing.T) {
 
 func TestRunReactionWake(t *testing.T) {
 	cfg := baseCfg()
+	cfg.Owner = "doug"
+	cfg.Peers = wake.Peers{"build-bot": {IsBot: true}}
 	h := startHarness(t, cfg)
 
 	// The bot posts; its own post arms the thread subscription and
@@ -1521,15 +1523,29 @@ func TestRunReactionWake(t *testing.T) {
 		"room_id":    "r1",
 		"reactions": []any{
 			map[string]any{"from": map[string]any{"user_id": "doug", "name": "Doug"}, "emojis": []string{"👍"}},
+			map[string]any{"from": map[string]any{"user_id": "build-bot"}, "emojis": []string{"👀"}},
 		},
 	})
 	d := h.dlv.wait(t)
 	if d.agent != "squire" {
 		t.Errorf("agent = %q, want squire", d.agent)
 	}
-	want := `[wake kind=reaction room=r1 from=doug message_id=m1 name=Doug trust=other]` + "\n👍 from doug"
+	want := `[wake kind=reaction room=r1 from=doug message_id=m1 name=Doug trust=owner]` + "\n👍 from doug"
 	if d.env.Text != want {
 		t.Errorf("envelope = %q, want %q", d.env.Text, want)
+	}
+
+	h.fc.Push("reactions", map[string]any{
+		"log_id": "990102", "message_id": "m1", "room_id": "r1",
+		"reactions": []any{
+			map[string]any{"from": map[string]any{"user_id": "doug", "name": "Doug"}, "emojis": []string{"👍"}},
+			map[string]any{"from": map[string]any{"user_id": "alice"}, "emojis": []string{"👀"}},
+		},
+	})
+	d = h.dlv.wait(t)
+	want = `[wake kind=reaction room=r1 from=doug message_id=m1 name=Doug trust=other]` + "\n👍 from doug\n👀 from alice"
+	if d.env.Text != want {
+		t.Errorf("mixed sender envelope = %q, want %q", d.env.Text, want)
 	}
 	h.stop(t)
 }

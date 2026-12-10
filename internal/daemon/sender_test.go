@@ -27,6 +27,10 @@ func TestSenderMetadata(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			cfg := cfg
+			if tc.name == "bot precedence" {
+				cfg.Owner = tc.from.UserID
+			}
 			env := BuildEnvelope(wake.Decision{Kind: wake.KindMention}, wake.Msg{From: tc.from, Text: "body"})
 			env = cfg.senderEnvelope(env, tc.from, tc.bot)
 			if !strings.Contains(env.Text, tc.want) || env.From != tc.from.UserID {
