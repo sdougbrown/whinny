@@ -54,11 +54,18 @@ func (l *slackLink) BotID() string { return l.botID }
 // hook the Run loop looks for on any Link, and is called after the
 // daemon's link and history cache are set, so the hook never runs
 // against a nil dependency.
-func (l *slackLink) SetOnReconnect(fn func()) { l.ws.SetOnReconnect(fn) }
+func (l *slackLink) SetOnReconnect(fn func()) {
+	if l.ws != nil {
+		l.ws.SetOnReconnect(fn)
+	}
+}
 
 // Events pumps Socket Mode events, keeping message and app_mention
 // events.
 func (l *slackLink) Events(ctx context.Context) (<-chan LinkEvent, error) {
+	if l.ws == nil {
+		return nil, fmt.Errorf("slack socket mode is not available")
+	}
 	out := make(chan LinkEvent)
 	go func() {
 		defer close(out)
