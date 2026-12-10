@@ -282,12 +282,39 @@ func App(d Deps) *clicontract.App {
 				Name:  "manifest",
 				Short: "print this tool's cli-registry manifest",
 				Raw: func(ctx context.Context, inv clicontract.Invocation, stdout io.Writer) error {
-					b, err := registry.Manifest(self, registry.Options{Binary: Name, CommonFlags: []string{"url", "token"}})
+					b, err := registry.Manifest(self, registry.Options{Binary: Name})
 					if err != nil {
 						return err
 					}
-					_, err = stdout.Write(b)
-					return err
+					var manifest map[string]json.RawMessage
+					if err := json.Unmarshal(b, &manifest); err != nil {
+						return err
+					}
+					var tools map[string]map[string]json.RawMessage
+					if err := json.Unmarshal(manifest["tools"], &tools); err != nil {
+						return err
+					}
+					delete(tools, "whinny-daemon")
+					delete(tools, "whinny-manifest")
+					delete(tools, "whinny-schema")
+					env := map[string]string{}
+					for _, key := range []string{"WHINNY_TRANSPORT", "WHINNY_DB", "WHINNY_URL", "WHINNY_TOKEN", "APRON_URL", "APRON_TOKEN", "SLACK_BOT_TOKEN", "WHINNY_RATE_PER_MINUTE"} {
+						env[key] = "env?:" + key
+					}
+					envJSON, err := json.Marshal(env)
+					if err != nil {
+						return err
+					}
+					for _, tool := range tools {
+						tool["env"] = envJSON
+					}
+					manifest["tools"], err = json.Marshal(tools)
+					if err != nil {
+						return err
+					}
+					enc := json.NewEncoder(stdout)
+					enc.SetIndent("", "  ")
+					return enc.Encode(manifest)
 				},
 				Output: clicontract.Output{Mode: clicontract.OutputRaw, SuccessExitCodes: []int{0}},
 			},

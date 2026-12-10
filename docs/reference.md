@@ -184,7 +184,16 @@ whinny manifest > ./registry/whinny.json
 cli-registry-mcp -registry ./registry
 ```
 
-The adapter defaults to stdio; its `-transport http -addr ...` options select HTTP. Configure the adapter to run Whinny with the same transport, credentials, and state database as the daemon. This exposes commands to the harness, not inbound wake events.
+The adapter uses stdio by default. Use `-transport http -addr ...` for HTTP. It exposes commands to the harness, not wakes.
+
+Set these variables in the adapter's environment:
+
+- For either transport, set `WHINNY_TRANSPORT` and `WHINNY_DB` to match the daemon.
+- For Slack, set `SLACK_BOT_TOKEN`. The adapter does not need the daemon's `SLACK_APP_TOKEN`.
+- For Apron, set `WHINNY_URL` and `WHINNY_TOKEN`; `APRON_URL` and `APRON_TOKEN` also work as fallbacks.
+- To override the send rate, set `WHINNY_RATE_PER_MINUTE`.
+
+The manifest uses optional environment references, so it does not contain credential values. Endpoint and token flags remain available when you run the CLI directly, not as tool inputs. Run `daemon`, `manifest`, and `schema` outside the tool registry.
 
 ## Optional Slack MCP Events bridge
 
