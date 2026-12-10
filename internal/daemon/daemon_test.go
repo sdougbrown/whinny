@@ -328,6 +328,7 @@ func waitSettled(t *testing.T, h *harness, want int, why string) {
 
 func TestRunMentionWake(t *testing.T) {
 	cfg := baseCfg()
+	cfg.Owner = "doug"
 	h := startHarness(t, cfg)
 
 	h.fc.PushMessage("m1", "r1", "doug", "squire can you look at the roster", []string{"u9"})
@@ -335,7 +336,7 @@ func TestRunMentionWake(t *testing.T) {
 	if d.agent != "squire" {
 		t.Errorf("agent = %q, want squire", d.agent)
 	}
-	want := `[wake kind=mention room=r1 from=doug message_id=m1]
+	want := `[wake kind=mention room=r1 from=doug message_id=m1 name=doug trust=owner]
 squire can you look at the roster`
 	if d.env.Text != want {
 		t.Errorf("envelope = %q, want %q", d.env.Text, want)
@@ -533,6 +534,7 @@ func TestSharedModeRoutesWatchToOwnerCallback(t *testing.T) {
 	cfg := baseCfg()
 	cfg.Mode = ModeShared
 	cfg.Agent = "relay"
+	cfg.Owner = "alice"
 
 	sink := filepath.Join(t.TempDir(), "alice.out")
 	script := filepath.Join(t.TempDir(), "callback.sh")
@@ -567,6 +569,9 @@ func TestSharedModeRoutesWatchToOwnerCallback(t *testing.T) {
 	}
 	if !strings.Contains(string(got), "kind=watch") || !strings.Contains(string(got), `note="deploy happened"`) {
 		t.Errorf("callback got %q, want watch envelope with note", got)
+	}
+	if !strings.Contains(string(got), "trust=bot") {
+		t.Errorf("callback got %q, want bot trust independent of watch owner", got)
 	}
 	if h.dlv.count() != 0 {
 		t.Errorf("shared deliverer called %d times; the callback owns delivery", h.dlv.count())
@@ -1522,7 +1527,7 @@ func TestRunReactionWake(t *testing.T) {
 	if d.agent != "squire" {
 		t.Errorf("agent = %q, want squire", d.agent)
 	}
-	want := `[wake kind=reaction room=r1 from=doug message_id=m1]` + "\n👍 from doug"
+	want := `[wake kind=reaction room=r1 from=doug message_id=m1 name=Doug trust=other]` + "\n👍 from doug"
 	if d.env.Text != want {
 		t.Errorf("envelope = %q, want %q", d.env.Text, want)
 	}

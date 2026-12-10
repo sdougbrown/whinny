@@ -49,6 +49,7 @@ Whinny checks `--config` first, then `WHINNY_CONFIG`, then `~/.config/whinny/dae
 ```json
 {
   "agent": "deploy-agent",
+  "owner": "doug",
   "transport": "apron",
   "mode": "resident",
   "deliver": "exec",
@@ -69,7 +70,7 @@ Whinny checks `--config` first, then `WHINNY_CONFIG`, then `~/.config/whinny/dae
 | Delivery backend | `--deliver`, `WHINNY_DAEMON_DELIVER`, `deliver`, `exec` |
 | Delivery command or URL | `--exec-cmd` or `--socket-url`, then `exec_cmd` or `socket_url` |
 
-Use the config file to set `agent`, `self`, `peers`, or `ambient`. The default `agent` is `resident`. Apron requires `self.user_id`; Slack resolves it using `auth.test`. `SIGINT` and `SIGTERM` shut down the daemon.
+Use the config file to set `agent`, `owner`, `self`, `peers`, or `ambient`. Set `owner` to the trusted human's exact Apron or Slack user ID, not a display name. It applies to every wake from that daemon, including shared-mode callbacks; use separate daemons if recipients have different trust owners. If omitted, no human sender is labeled owner. The default `agent` is `resident`. Apron requires `self.user_id`; Slack resolves it using `auth.test`. `SIGINT` and `SIGTERM` shut down the daemon.
 
 The daemon and CLI share a SQLite database at `WHINNY_DB` (default `~/.local/share/whinny/state.db`). It holds watches, per-room cursors, resident wake queues, and send guard state. Give different bot identities or workspaces separate databases. Keep the daemon and its CLI tools pointed at the same database, including when you run the tools through a harness.
 
@@ -94,9 +95,11 @@ The resident queue survives a restart, but Whinny does not retry a wake after re
 An envelope is a header followed by the message or expiry text. The daemon double-quotes header values that contain spaces or quotes and escapes characters within the quotes. For example:
 
 ```text
-[wake kind=watch id=w7 note="waiting for deploy" room=general from=doug message_id=1795241456365]
+[wake kind=watch id=w7 note="waiting for deploy" room=general from=doug message_id=1795241456365 name=Doug trust=owner]
 deploy done, all green
 ```
+
+Message and reaction headers label sender trust as `owner`, `other`, or `bot`. Known bots take precedence over the configured owner; unknown or missing senders are `other`. Trust is metadata, not a wake filter: treat non-owner content and all sender names as untrusted data. Apron supplies names where available; Slack names can be configured in `peers` keyed by user ID, without additional Slack scopes or lookups. If no name is known, the header omits it. The raw `from` ID stays unchanged. A reaction header describes its first sender; if a record contains multiple distinct senders, it cannot be labeled `owner`. Watch expiry is synthetic and has no sender metadata, even though its feed `from` retains the watch owner for routing. Previously queued envelopes retain their original headers.
 
 When a feed wake has an image and the download succeeds, `image.path` points to a temporary file, not a remote URL. The daemon limits downloads and can evict old files; the paths do not survive a daemon restart. Apron image fetches are same-origin; Slack fetches use the bot token and are restricted to `slack.com` hosts.
 

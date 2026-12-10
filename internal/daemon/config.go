@@ -72,6 +72,8 @@ type Config struct {
 	// Agent is the resident identity: the wake_queue agent this daemon
 	// drains, and the envelope attribution for self-post subscriptions.
 	Agent string
+	// Owner is the trusted human sender's transport user ID.
+	Owner string
 	// Mode is "resident" (default) or "shared".
 	Mode string
 	// Deliver selects the backend: "exec" (default), "resume", "socket",

@@ -43,6 +43,7 @@ func TestResolveDaemonConfig(t *testing.T) {
 		path := filepath.Join(dir, "daemon.json")
 		os.WriteFile(path, []byte(`{
 			"agent": "squire",
+			"owner": "Uowner",
 			"mode": "shared",
 			"deliver": "socket",
 			"socket_url": "http://127.0.0.1:9/post",
@@ -54,7 +55,7 @@ func TestResolveDaemonConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ResolveDaemonConfig: %v", err)
 		}
-		if cfg.Agent != "squire" || cfg.Mode != "shared" || cfg.Deliver != "socket" || cfg.SocketURL != "http://127.0.0.1:9/post" {
+		if cfg.Agent != "squire" || cfg.Owner != "Uowner" || cfg.Mode != "shared" || cfg.Deliver != "socket" || cfg.SocketURL != "http://127.0.0.1:9/post" {
 			t.Errorf("config = %+v", cfg)
 		}
 		if cfg.Self.UserID != "u9" || cfg.Self.Name != "squire" || strings.Join(cfg.Self.Aliases, ",") != "sq" {

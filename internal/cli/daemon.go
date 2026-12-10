@@ -133,6 +133,7 @@ func (d Deps) daemonStore() (*store.Store, bool, error) {
 // flags carry those.
 type daemonFileConfig struct {
 	Agent     string                    `json:"agent"`
+	Owner     string                    `json:"owner"`
 	Transport string                    `json:"transport"`
 	Mode      string                    `json:"mode"`
 	Deliver   string                    `json:"deliver"`
@@ -284,6 +285,7 @@ func parseDaemonConfig(b []byte) (daemon.Config, error) {
 	}
 	cfg := daemon.Config{
 		Agent:     fc.Agent,
+		Owner:     fc.Owner,
 		Transport: fc.Transport,
 		Mode:      fc.Mode,
 		Deliver:   fc.Deliver,
