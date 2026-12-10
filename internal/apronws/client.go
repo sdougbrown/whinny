@@ -283,11 +283,7 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // PostParams is the params for the "message" request. The room is always
 // explicit; an absent ReplyTo creates a new message.
-type PostParams struct {
-	RoomID  string   `json:"room_id"`
-	Body    Body     `json:"body"`
-	ReplyTo *ReplyTo `json:"reply_to,omitempty"`
-}
+type PostParams = transport.PostParams
 
 // PostResult is the "message" request's result. Raw carries the full
 // result object.
@@ -311,10 +307,7 @@ func (c *Client) PostMessage(ctx context.Context, p PostParams) (PostResult, err
 }
 
 // HistoryParams is the params for the "history" request.
-type HistoryParams struct {
-	RoomID string `json:"room_id,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-}
+type HistoryParams = transport.HistoryParams
 
 // HistoryResult is the "history" request's result. Raw carries the full
 // result object. Reactions holds the log's reaction records (§4.7),
@@ -365,11 +358,7 @@ type RoomListParams struct {
 
 // Room is a room as reported by room_list and room_set. Fields the
 // protocol does not name are dropped.
-type Room struct {
-	ID           string `json:"room_id"`
-	Title        string `json:"title,omitempty"`
-	ParentRoomID string `json:"parent_room_id,omitempty"`
-}
+type Room = transport.Room
 
 // RoomListResult is the "room_list" request's result. Raw carries the full
 // result object.
