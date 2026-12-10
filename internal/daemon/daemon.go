@@ -9,9 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sdougbrown/whinny/internal/apronlink"
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
+	"github.com/sdougbrown/whinny/internal/slacklink"
 	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/wake"
@@ -175,7 +177,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 			return err
 		}
 		defer ws.Close()
-		link := newSlackLink(api, ws)
+		link := slacklink.New(api, ws)
 		// The bot's user id drives the self-post firebreak; resolve it
 		// from the server when the config leaves it empty.
 		if err := link.Identify(ctx); err != nil {
@@ -211,7 +213,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 			// wait on this line to know the daemon is live.
 			log.Printf("daemon: connected to %s", cfg.URL)
 		}
-		d.link = newApronLink(client)
+		d.link = apronlink.New(client)
 	}
 	d.hist = newHistoryCache(d.link)
 	// A delete tombstone carries no body to evaluate, but its author is

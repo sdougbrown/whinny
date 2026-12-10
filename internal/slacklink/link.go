@@ -1,4 +1,4 @@
-package daemon
+package slacklink
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
+	. "github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/wake"
 )
 
@@ -22,8 +23,8 @@ type slackLink struct {
 	botID      string
 }
 
-// newSlackLink wraps the two Slack clients.
-func newSlackLink(api *slack.Client, ws *slackws.Client) *slackLink {
+// New wraps the two Slack clients.
+func New(api *slack.Client, ws *slackws.Client) *slackLink {
 	return &slackLink{api: api, ws: ws}
 }
 

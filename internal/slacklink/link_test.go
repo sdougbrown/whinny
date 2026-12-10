@@ -1,4 +1,4 @@
-package daemon
+package slacklink
 
 import (
 	"context"
@@ -11,8 +11,9 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
-	"github.com/sdougbrown/whinny/wake"
+	. "github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/watch"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // slackAPIFake plays the Web API endpoints the Slack link calls. Each
@@ -35,7 +36,7 @@ func TestSlackIdentify(t *testing.T) {
 		"auth.test": `{"ok":true,"user_id":"U9","bot_id":"B1"}`,
 	})
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	if err := l.Identify(context.Background()); err != nil {
 		t.Fatalf("Identify: %v", err)
 	}
@@ -175,7 +176,7 @@ func TestSlackPostThreadTS(t *testing.T) {
 		w.Write([]byte(`{"ok":false,"error":"not_mocked"}`))
 	}))
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	ts, err := l.Post(context.Background(), "C1", "here you go", "1700000000.000500")
 	if err != nil {
 		t.Fatalf("Post: %v", err)
@@ -211,7 +212,7 @@ func TestSlackHistory(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	if err := l.Identify(context.Background()); err != nil {
 		t.Fatalf("Identify: %v", err)
 	}
@@ -248,7 +249,7 @@ func TestSlackRooms(t *testing.T) {
 		w.Write([]byte(`{"ok":true,"channels":[{"id":"D1","name":"","is_im":true}],"response_metadata":{}}`))
 	}))
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	rooms, err := l.Rooms(context.Background())
 	if err != nil {
 		t.Fatalf("Rooms: %v", err)
@@ -350,7 +351,7 @@ func TestSlackHistoryImageURL(t *testing.T) {
 		]}`))
 	}))
 	t.Cleanup(srv.Close)
-	l := newSlackLink(slack.NewClient("xoxb-test", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("xoxb-test", slack.WithBaseURL(srv.URL)), nil)
 
 	evs, err := l.History(context.Background(), "C1", 0, 20)
 	if err != nil {

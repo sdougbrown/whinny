@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sdougbrown/whinny/internal/apronlink"
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/wake"
@@ -29,7 +30,7 @@ func TestApronEventMessageMapping(t *testing.T) {
 		},
 		ReplyTo: &apronws.ReplyTo{MessageID: "m0"},
 	}}
-	ev, ok := apronEvent(rec)
+	ev, ok := apronlink.Event(rec)
 	if !ok {
 		t.Fatal("apronEvent dropped a message record")
 	}
@@ -54,7 +55,7 @@ func TestApronEventImageURL(t *testing.T) {
 			Embeds: json.RawMessage(`[{"kind":"file","title":"notes"},{"kind":"image","url":"https://x/i.png"}]`),
 		},
 	}}
-	ev, ok := apronEvent(rec)
+	ev, ok := apronlink.Event(rec)
 	if !ok {
 		t.Fatal("apronEvent dropped a message record")
 	}
@@ -67,16 +68,16 @@ func TestApronEventImageURL(t *testing.T) {
 }
 
 func TestApronEventSkipsNonMessages(t *testing.T) {
-	if _, ok := apronEvent(apronws.Record{Kind: apronws.KindRoomUpdate}); ok {
+	if _, ok := apronlink.Event(apronws.Record{Kind: apronws.KindRoomUpdate}); ok {
 		t.Error("room update kept")
 	}
-	if _, ok := apronEvent(apronws.Record{Kind: apronws.KindActivity}); ok {
+	if _, ok := apronlink.Event(apronws.Record{Kind: apronws.KindActivity}); ok {
 		t.Error("activity kept")
 	}
 	tomb := apronws.Record{Kind: apronws.KindMessage, Message: &apronws.Message{
 		MessageID: "m1", LogID: 990001, RoomID: "r1", Deleted: true,
 	}}
-	if _, ok := apronEvent(tomb); ok {
+	if _, ok := apronlink.Event(tomb); ok {
 		t.Error("delete tombstone kept")
 	}
 }
