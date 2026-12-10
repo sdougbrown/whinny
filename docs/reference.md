@@ -195,6 +195,8 @@ Set these variables in the adapter's environment:
 
 The manifest uses optional environment references, so it does not contain credential values. Endpoint and token flags remain available when you run the CLI directly, not as tool inputs. Run `daemon`, `manifest`, and `schema` outside the tool registry.
 
+The default manifest does not expose watch callbacks. Generate it with `whinny manifest --shared` only for trusted tools that register watches in shared mode. That variant exposes `owner` and `on-fire` on `whinny-watch-add`; the shared daemon runs the supplied command when the watch fires.
+
 ## Optional Slack MCP Events bridge
 
 The Slack daemon can also serve a separate MCP Events endpoint at `/mcp`. It publishes `thread.reply` notifications for observed human replies in subscribed Slack threads. The payload contains channel, thread, and message IDs only. Subscribers fetch message text and files with their own Slack access. This bridge is not the CLI tool registry, and using it is not necessary for resident or shared wakes.

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/cli-contract/registry"
 	"github.com/sdougbrown/whinny/internal/daemon"
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/store"
@@ -281,40 +280,11 @@ func App(d Deps) *clicontract.App {
 			{
 				Name:  "manifest",
 				Short: "print this tool's cli-registry manifest",
+				Flags: []clicontract.Flag{
+					{Name: "shared", Kind: clicontract.Bool, Usage: "expose watch callback registration for trusted shared-mode callers"},
+				},
 				Raw: func(ctx context.Context, inv clicontract.Invocation, stdout io.Writer) error {
-					b, err := registry.Manifest(self, registry.Options{Binary: Name})
-					if err != nil {
-						return err
-					}
-					var manifest map[string]json.RawMessage
-					if err := json.Unmarshal(b, &manifest); err != nil {
-						return err
-					}
-					var tools map[string]map[string]json.RawMessage
-					if err := json.Unmarshal(manifest["tools"], &tools); err != nil {
-						return err
-					}
-					delete(tools, "whinny-daemon")
-					delete(tools, "whinny-manifest")
-					delete(tools, "whinny-schema")
-					env := map[string]string{}
-					for _, key := range []string{"WHINNY_TRANSPORT", "WHINNY_DB", "WHINNY_URL", "WHINNY_TOKEN", "APRON_URL", "APRON_TOKEN", "SLACK_BOT_TOKEN", "WHINNY_RATE_PER_MINUTE"} {
-						env[key] = "env?:" + key
-					}
-					envJSON, err := json.Marshal(env)
-					if err != nil {
-						return err
-					}
-					for _, tool := range tools {
-						tool["env"] = envJSON
-					}
-					manifest["tools"], err = json.Marshal(tools)
-					if err != nil {
-						return err
-					}
-					enc := json.NewEncoder(stdout)
-					enc.SetIndent("", "  ")
-					return enc.Encode(manifest)
+					return writeManifest(stdout, self, inv.Bools["shared"])
 				},
 				Output: clicontract.Output{Mode: clicontract.OutputRaw, SuccessExitCodes: []int{0}},
 			},

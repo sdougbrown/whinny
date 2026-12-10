@@ -92,6 +92,44 @@ func TestManifest(t *testing.T) {
 	}
 }
 
+func TestSharedManifestBindsWatchCallback(t *testing.T) {
+	app := App(Deps{})
+	for _, shared := range []bool{false, true, false} {
+		var out bytes.Buffer
+		for _, cmd := range app.Commands {
+			if cmd.Name == "manifest" {
+				inv := clicontract.Invocation{Bools: map[string]bool{"shared": shared}}
+				if err := cmd.Raw(context.Background(), inv, &out); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		var manifest struct {
+			Tools map[string]struct {
+				InputSchema struct{ Properties map[string]json.RawMessage }
+				Bindings    []struct{ Property, Flag string }
+			}
+		}
+		if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		tool := manifest.Tools["whinny-watch-add"]
+		if _, ok := tool.InputSchema.Properties["room"]; !ok {
+			t.Fatal("watch-add lost its room input")
+		}
+		for _, name := range []string{"owner", "on-fire"} {
+			_, inSchema := tool.InputSchema.Properties[name]
+			bound := false
+			for _, binding := range tool.Bindings {
+				bound = bound || binding.Property == name && binding.Flag == "--"+name
+			}
+			if inSchema != shared || bound != shared {
+				t.Errorf("shared=%v: %s in schema=%v, argv-bound=%v", shared, name, inSchema, bound)
+			}
+		}
+	}
+}
+
 // envDeps builds Deps over a fixed environment (no apron or slack
 // credentials unless the map names them).
 func envDeps(vals map[string]string) Deps {
