@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/internal/transport"
 )
@@ -70,7 +69,7 @@ func TestReactionsHandlerServerUnknownMessageIsUsageError(t *testing.T) {
 	// caller mistake: it must surface as a usage error that refunds
 	// the rate token, never count toward the breaker.
 	d, c, _ := reactionsDeps(t)
-	c.setReactionsErr = &apronws.Error{Code: -32602, Message: `Unknown message "m9"`}
+	c.setReactionsErr = &transport.InputError{Message: `Unknown message "m9"`}
 	_, err := d.ReactionsHandler(context.Background(), inv("reactions", []string{"👍"}, map[string]string{"room": "r1", "message": "m9"}, nil), nil)
 	if err == nil || !strings.Contains(err.Error(), `Unknown message "m9"`) {
 		t.Fatalf("error = %v, want the server's message carried through", err)
@@ -223,7 +222,7 @@ func TestReactionsHandlerSlackRefusal(t *testing.T) {
 type refusingClient struct{ fakeClient }
 
 func (f *refusingClient) SetReactions(_ context.Context, _ string, _ []string) error {
-	return UsageErrorf("reactions are not supported on the Slack transport yet")
+	return &transport.InputError{Message: "reactions are not supported on the Slack transport yet"}
 }
 
 func TestReactionsHandlerListJSON(t *testing.T) {

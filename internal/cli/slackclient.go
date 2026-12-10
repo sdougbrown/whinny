@@ -155,7 +155,7 @@ func (c *SlackClient) JoinRoom(_ context.Context, _ string) error { return nil }
 // Unicode-to-name mapping has no Slack-side API surface worth
 // replicating here.
 func (c *SlackClient) SetReactions(_ context.Context, _ string, _ []string) error {
-	return UsageErrorf("reactions are not supported on the Slack transport yet")
+	return &transport.InputError{Message: "reactions are not supported on the Slack transport yet"}
 }
 
 // HasCapability is false: Slack has no apron capability list.

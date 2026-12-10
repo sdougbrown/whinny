@@ -2,11 +2,21 @@ package apronws
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 type RoomClient struct{ *Client }
+
+func (c RoomClient) SetReactions(ctx context.Context, messageID string, emojis []string) error {
+	err := c.Client.SetReactions(ctx, messageID, emojis)
+	var server *Error
+	if errors.As(err, &server) && server.Code == CodeInvalidParams {
+		return &transport.InputError{Message: server.Message}
+	}
+	return err
+}
 
 func (c RoomClient) PostMessage(ctx context.Context, p transport.PostParams) (transport.PostResult, error) {
 	r, err := c.Client.PostMessage(ctx, p)

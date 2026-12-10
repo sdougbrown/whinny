@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/guard"
 	"github.com/sdougbrown/whinny/internal/transport"
 )
@@ -108,10 +107,10 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 			bucket.Refund()
 			return nil, err
 		}
-		var aerr *apronws.Error
-		if errors.As(err, &aerr) && aerr.Code == apronws.CodeInvalidParams {
+		var input *transport.InputError
+		if errors.As(err, &input) {
 			bucket.Refund()
-			return nil, UsageErrorf("reactions: %s", aerr.Message)
+			return nil, UsageErrorf("reactions: %s", input.Message)
 		}
 		return failSend(OperationalErrorf("reactions: %v", err))
 	}
