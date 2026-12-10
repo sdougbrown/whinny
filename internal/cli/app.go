@@ -26,6 +26,9 @@ var Version = "devel"
 
 // Deps carries the runtime dependencies the handlers use.
 type Deps struct {
+	// Name and Version override the built-in CLI identity when non-empty.
+	Name    string
+	Version string
 	// Client is a pre-connected room client (tests); when nil, the
 	// handler connects through Connect.
 	Client RoomClient
@@ -112,12 +115,18 @@ func (d Deps) storeOwned() (*store.Store, bool, error) {
 
 // App builds the declared whinny CLI.
 func App(d Deps) *clicontract.App {
+	if d.Name == "" {
+		d.Name = Name
+	}
+	if d.Version == "" {
+		d.Version = Version
+	}
 	var self *clicontract.App
 	self = &clicontract.App{
-		Name:        Name,
-		Version:     Version,
+		Name:        d.Name,
+		Version:     d.Version,
 		RootShort:   "connect agents to chat rooms",
-		ErrorPrefix: Name,
+		ErrorPrefix: d.Name,
 		// The daemon command installs its own SIGINT/SIGTERM wiring so it
 		// can exit 0 on shutdown; the library stays out of the way for
 		// every command.
