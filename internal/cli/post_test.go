@@ -418,12 +418,6 @@ func TestPostRefundsRateTokenWhenConnectFails(t *testing.T) {
 // transport's permanent --thread-of refusal is a usage error, so five
 // attempts leave the breaker unlatched and every error stays
 // usage-class; the guard's rate tokens are refunded each time.
-type inputThreadClient struct{ *SlackClient }
-
-func (c inputThreadClient) CreateThread(context.Context, transport.CreateThreadParams) (transport.Room, error) {
-	return transport.Room{}, &transport.InputError{Message: "thread rooms are not supported on the Slack transport (Slack threads are not rooms)"}
-}
-
 func TestPostThreadOfOnSlackDoesNotCountTowardBreaker(t *testing.T) {
 	_, api := newFakeSlackAPI(t)
 	path := filepath.Join(t.TempDir(), "state.db")
@@ -432,7 +426,8 @@ func TestPostThreadOfOnSlackDoesNotCountTowardBreaker(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { s.Close() })
-	d := Deps{Client: inputThreadClient{NewSlackClient(api)}, Env: func(string) string { return "" }, Store: s}
+	d := Deps{Client: NewSlackClient(api), Env: func(string) string { return "" }, Store: s,
+		Now: func() time.Time { return time.Unix(1000, 0) }}
 	for i := 0; i < 5; i++ {
 		_, err := PostHandler(d)(context.Background(),
 			inv("post", []string{"hello"}, map[string]string{"room": "general", "thread-of": "m1"}, nil), io.Discard)
@@ -456,5 +451,9 @@ func TestPostThreadOfOnSlackDoesNotCountTowardBreaker(t *testing.T) {
 	}
 	if v != "" {
 		t.Fatalf("post failures = %q, want none", v)
+	}
+	tokens, _, err := s.RateState(context.Background())
+	if err != nil || tokens != DefaultRatePerMinute {
+		t.Fatalf("rate state = %v, %v; want the full bucket after refunds", tokens, err)
 	}
 }
