@@ -11,6 +11,7 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/internal/transport"
+	"github.com/sdougbrown/whinny/transport/apron"
 )
 
 // postDeps builds Deps around a fake client with a temp-dir store (the
@@ -147,7 +148,8 @@ func TestPostMissingToken(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	defer s.Close()
-	d := Deps{Env: func(string) string { return "" }, Store: s}
+	d := Deps{Env: func(string) string { return "" }, Store: s,
+		DefaultTransport: "apron", Providers: map[string]transport.Provider{"apron": apron.New()}}
 	_, err = PostHandler(d)(context.Background(),
 		inv("post", []string{"hello"}, map[string]string{"room": "r1"}, nil), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "no apron token") {

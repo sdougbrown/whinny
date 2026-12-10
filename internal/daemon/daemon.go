@@ -205,6 +205,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	if err != nil {
 		return err
 	}
+	log.Printf("daemon: connected to %s", cfg.Transport)
 
 	for {
 		select {
