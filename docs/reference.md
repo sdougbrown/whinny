@@ -176,7 +176,7 @@ A watch can outlive the process that registered it. Whinny drops failed watch hi
 
 ### CLI tool discovery
 
-`whinny manifest` prints a [CLI registry](https://github.com/sdougbrown/cli-contract) manifest; `whinny schema` prints the full command schema. To serve the commands as Model Context Protocol (MCP) tools, use the registry's separate adapter:
+`whinny manifest` prints a [CLI registry](https://github.com/sdougbrown/cli-contract) manifest; `whinny schema` prints the full command schema. To serve the commands as Model Context Protocol (MCP) tools, use `cli-registry-mcp` v0.9.0 or later for optional environment bindings:
 
 ```sh
 mkdir -p ./registry
