@@ -7,9 +7,8 @@ import (
 	"strconv"
 )
 
-// LogID is a position in the server's append-only log (§2.1): a decimal
-// string of Unix epoch milliseconds on the wire, an int64 in Go. The
-// decoder accepts the string shape the protocol names and a bare number.
+// LogID is a transport-assigned position. CLI history JSON represents it
+// as a decimal string.
 type LogID int64
 
 func (l *LogID) UnmarshalJSON(data []byte) error {
@@ -29,7 +28,7 @@ func (l *LogID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// MarshalJSON emits the wire shape: a decimal string.
+// MarshalJSON renders the CLI history cursor as a decimal string.
 func (l LogID) MarshalJSON() ([]byte, error) {
 	return []byte(strconv.Quote(strconv.FormatInt(int64(l), 10))), nil
 }
@@ -70,17 +69,12 @@ type ReplyTo struct {
 	MessageID string `json:"message_id"`
 }
 
-// ReactionsRecord is one reactions record (§4.7): the server logs one
-// record per changing author, carrying that author's complete set — an
-// empty set is their clear. A message-wide snapshot is several records
-// at consecutive log positions.
+// ReactionsRecord reports complete reaction sets at one log position.
 type ReactionsRecord struct {
 	LogID     LogID         `json:"log_id"`
 	MessageID string        `json:"message_id"`
 	RoomID    string        `json:"room_id"`
 	Reactions []ReactionSet `json:"reactions"`
-	// Raw carries the full push payload.
-	Raw json.RawMessage `json:"-"`
 }
 
 // ReactionSet is one author's complete emoji set on a message.
@@ -105,11 +99,9 @@ type PostParams struct {
 	ReplyTo *ReplyTo `json:"reply_to,omitempty"`
 }
 
-// PostResult is the "message" request's result. Raw carries the full
-// result object.
+// PostResult identifies the message that was sent.
 type PostResult struct {
 	MessageID string `json:"message_id"`
-	Raw       json.RawMessage
 }
 
 // HistoryParams is the params for the "history" request.
@@ -118,43 +110,29 @@ type HistoryParams struct {
 	Limit  int    `json:"limit,omitempty"`
 }
 
-// HistoryResult is the "history" request's result. Raw carries the full
-// result object. Reactions holds the log's reaction records (§4.7),
-// oldest first. Each record carries one author's complete set at that
-// log position; an empty set is that author's clear.
+// HistoryResult contains messages and reaction sets in ascending log order.
 type HistoryResult struct {
 	Messages    []Message         `json:"messages"`
 	Reactions   []ReactionsRecord `json:"reactions,omitempty"`
-	Rooms       json.RawMessage   `json:"rooms,omitempty"`
 	LatestLogID LogID             `json:"latest_log_id"`
-	Raw         json.RawMessage
 }
 
-// RoomListParams is the params for the "room_list" request.
-type RoomListParams struct {
-	Filter      string          `json:"filter,omitempty"`
-	Members     json.RawMessage `json:"members,omitempty"`
-	LatestLogID LogID           `json:"latest_log_id,omitempty"`
-}
+type RoomListParams struct{}
 
-// Room is a room as reported by room_list and room_set. Fields the
-// protocol does not name are dropped.
+// Room identifies a chat room and its optional parent.
 type Room struct {
 	ID           string `json:"room_id"`
 	Title        string `json:"title,omitempty"`
 	ParentRoomID string `json:"parent_room_id,omitempty"`
 }
 
-// RoomListResult is the "room_list" request's result. Raw carries the full
-// result object.
+// RoomListResult separates rooms by membership.
 type RoomListResult struct {
 	Joined    []Room `json:"joined"`
 	NotJoined []Room `json:"not_joined,omitempty"`
-	Raw       json.RawMessage
 }
 
-// CreateThreadParams is the params for creating a thread: a room_set with
-// no room_id.
+// CreateThreadParams names the parent room and the new thread's title.
 type CreateThreadParams struct {
 	ParentRoomID string `json:"parent_room_id"`
 	Title        string `json:"title,omitempty"`

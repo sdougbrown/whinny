@@ -15,7 +15,7 @@ func (c RoomClient) PostMessage(ctx context.Context, p transport.PostParams) (tr
 		reply = &ReplyTo{MessageID: p.ReplyTo.MessageID}
 	}
 	r, err := c.Client.PostMessage(ctx, PostParams{RoomID: p.RoomID, Body: body, ReplyTo: reply})
-	return transport.PostResult{MessageID: r.MessageID, Raw: r.Raw}, err
+	return transport.PostResult{MessageID: r.MessageID}, err
 }
 
 func (c RoomClient) History(ctx context.Context, p transport.HistoryParams) (transport.HistoryResult, error) {
@@ -23,7 +23,7 @@ func (c RoomClient) History(ctx context.Context, p transport.HistoryParams) (tra
 	if err != nil {
 		return transport.HistoryResult{}, err
 	}
-	out := transport.HistoryResult{Rooms: r.Rooms, LatestLogID: transport.LogID(r.LatestLogID), Raw: r.Raw}
+	out := transport.HistoryResult{LatestLogID: transport.LogID(r.LatestLogID)}
 	if r.Messages != nil {
 		out.Messages = make([]transport.Message, 0, len(r.Messages))
 	}
@@ -51,7 +51,7 @@ func (c RoomClient) History(ctx context.Context, p transport.HistoryParams) (tra
 }
 
 func Reaction(r ReactionsRecord) transport.ReactionsRecord {
-	out := transport.ReactionsRecord{LogID: transport.LogID(r.LogID), MessageID: r.MessageID, RoomID: r.RoomID, Raw: r.Raw}
+	out := transport.ReactionsRecord{LogID: transport.LogID(r.LogID), MessageID: r.MessageID, RoomID: r.RoomID}
 	if r.Reactions != nil {
 		out.Reactions = make([]transport.ReactionSet, 0, len(r.Reactions))
 	}
@@ -61,12 +61,12 @@ func Reaction(r ReactionsRecord) transport.ReactionsRecord {
 	return out
 }
 
-func (c RoomClient) RoomList(ctx context.Context, p transport.RoomListParams) (transport.RoomListResult, error) {
-	r, err := c.Client.RoomList(ctx, RoomListParams{Filter: p.Filter, Members: p.Members, LatestLogID: LogID(p.LatestLogID)})
+func (c RoomClient) RoomList(ctx context.Context, _ transport.RoomListParams) (transport.RoomListResult, error) {
+	r, err := c.Client.RoomList(ctx, RoomListParams{})
 	if err != nil {
 		return transport.RoomListResult{}, err
 	}
-	out := transport.RoomListResult{Raw: r.Raw}
+	var out transport.RoomListResult
 	if r.Joined != nil {
 		out.Joined = make([]transport.Room, 0, len(r.Joined))
 	}
