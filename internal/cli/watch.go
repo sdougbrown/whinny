@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/daemon"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/watch"
 )
 
@@ -76,7 +76,7 @@ func AddWatchHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer client.Close()
 		}
-		rooms, err := client.RoomList(ctx, apronws.RoomListParams{})
+		rooms, err := client.RoomList(ctx, transport.RoomListParams{})
 		if err != nil {
 			return nil, OperationalErrorf("room list: %v", err)
 		}

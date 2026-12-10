@@ -5,17 +5,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 func TestResolveRoom(t *testing.T) {
-	joined := []apronws.Room{
+	joined := []transport.Room{
 		{ID: "r1", Title: "General"},
 		{ID: "r2", Title: "Random"},
 		{ID: "r4", Title: "Dup"},
 		{ID: "r5", Title: "Dup"},
 	}
-	notJoined := []apronws.Room{
+	notJoined := []transport.Room{
 		{ID: "r3", Title: "General"},
 	}
 	cases := []struct {
@@ -56,7 +56,7 @@ func TestResolveRoom(t *testing.T) {
 // A title that matches a not-joined room only must not resolve: the
 // title ladder is joined rooms only.
 func TestResolveRoomTitleExcludesNotJoined(t *testing.T) {
-	notJoined := []apronws.Room{{ID: "r3", Title: "Solo"}}
+	notJoined := []transport.Room{{ID: "r3", Title: "Solo"}}
 	_, err := ResolveRoom(nil, notJoined, "solo")
 	var re *RoomError
 	if !errors.As(err, &re) {
@@ -68,7 +68,7 @@ func TestResolveRoomTitleExcludesNotJoined(t *testing.T) {
 }
 
 func TestResolveRoomAmbiguousCarriesCandidates(t *testing.T) {
-	joined := []apronws.Room{{ID: "a", Title: "Dup"}, {ID: "b", Title: "Dup"}}
+	joined := []transport.Room{{ID: "a", Title: "Dup"}, {ID: "b", Title: "Dup"}}
 	_, err := ResolveRoom(joined, nil, "dup")
 	var re *RoomError
 	if !errors.As(err, &re) {
@@ -88,7 +88,7 @@ func TestResolveRoomAmbiguousCarriesCandidates(t *testing.T) {
 // An exact id wins over a title match: a query equal to one room's id
 // and another room's title resolves to the id.
 func TestResolveRoomIDBeatsTitle(t *testing.T) {
-	joined := []apronws.Room{
+	joined := []transport.Room{
 		{ID: "general", Title: "Other"},
 		{ID: "r2", Title: "general"},
 	}

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // postDeps builds Deps around a fake client with a temp-dir store (the
@@ -30,7 +30,7 @@ func postDeps(t *testing.T, c *fakeClient) Deps {
 
 func TestPostResolvesRoomAndPosts(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	res, err := PostHandler(postDeps(t, c))(context.Background(),
@@ -61,7 +61,7 @@ func TestPostResolvesRoomAndPosts(t *testing.T) {
 
 func TestPostThreadOf(t *testing.T) {
 	c := &fakeClient{
-		joined:   []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:   []transport.Room{{ID: "r1", Title: "General"}},
 		postID:   "msg-1",
 		threadID: "t1",
 	}
@@ -102,7 +102,7 @@ func TestPostThreadOf(t *testing.T) {
 func TestPostThreadTitleTruncation(t *testing.T) {
 	long := strings.Repeat("a", 100)
 	c := &fakeClient{
-		joined:   []apronws.Room{{ID: "r1"}},
+		joined:   []transport.Room{{ID: "r1"}},
 		postID:   "msg-1",
 		threadID: "t1",
 	}
@@ -116,7 +116,7 @@ func TestPostThreadTitleTruncation(t *testing.T) {
 }
 
 func TestPostReplyToAndThreadOfExclusive(t *testing.T) {
-	c := &fakeClient{joined: []apronws.Room{{ID: "r1"}}}
+	c := &fakeClient{joined: []transport.Room{{ID: "r1"}}}
 	_, err := PostHandler(testDeps(c))(context.Background(),
 		inv("post", []string{"hello"}, map[string]string{"room": "r1", "reply-to": "m1", "thread-of": "m2"}, nil), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
@@ -126,7 +126,7 @@ func TestPostReplyToAndThreadOfExclusive(t *testing.T) {
 
 func TestPostStdin(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1"}},
+		joined: []transport.Room{{ID: "r1"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -159,7 +159,7 @@ func TestPostMissingToken(t *testing.T) {
 // post before any network call; the typed denial text is the error.
 func TestPostRefusesWhenBreakerLatched(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -189,7 +189,7 @@ func TestPostRefusesWhenBreakerLatched(t *testing.T) {
 // token and persists the consumed state to the store.
 func TestPostConsumesRateToken(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -227,7 +227,7 @@ func TestPostConsumesRateToken(t *testing.T) {
 // out.
 func TestPostRefusesWhenRateExhausted(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -263,7 +263,7 @@ func TestPostRefusesWhenRateExhausted(t *testing.T) {
 // save hook) and the second is refused; only the first is sent.
 func TestPostSecondRefusedAtRateOne(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -293,7 +293,7 @@ func TestPostSecondRefusedAtRateOne(t *testing.T) {
 // TestPostInvalidRateEnv: a non-numeric WHINNY_RATE_PER_MINUTE is a
 // usage error naming the variable, before any guard or send.
 func TestPostInvalidRateEnv(t *testing.T) {
-	c := &fakeClient{joined: []apronws.Room{{ID: "r1"}}}
+	c := &fakeClient{joined: []transport.Room{{ID: "r1"}}}
 	d := postDeps(t, c)
 	d.Env = func(k string) string {
 		if k == "WHINNY_RATE_PER_MINUTE" {
@@ -319,7 +319,7 @@ func TestPostInvalidRateEnv(t *testing.T) {
 // post with the typed quiet denial.
 func TestPostRefusesWhenQuiet(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -342,7 +342,7 @@ func TestPostRefusesWhenQuiet(t *testing.T) {
 // guard's take refunds the consumed token, so a second post is allowed.
 func TestPostRefundsRateTokenWhenPostFails(t *testing.T) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postID:  "msg-1",
 		postErr: errors.New("send failed"),
 	}

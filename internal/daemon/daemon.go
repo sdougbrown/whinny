@@ -13,6 +13,7 @@ import (
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
 )
@@ -458,7 +459,7 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 	// own reaction sets (its own acks) never do, and a peer bot's
 	// neither, matching the self-post firebreak — two bots acking each
 	// other with reactions must not wake each other.
-	var sets []apronws.ReactionSet
+	var sets []transport.ReactionSet
 	for _, s := range ev.Rec.Reactions {
 		if s.From.UserID == d.cfg.Self.UserID || d.isPeer(s.From.UserID) {
 			continue

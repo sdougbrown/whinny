@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // Options configures a Client.
@@ -224,13 +225,7 @@ func catalogHost(rawURL string) string {
 	return u.Host
 }
 
-// EmojiEntry is one custom emoji's catalog entry.
-type EmojiEntry struct {
-	URL    string `json:"url"`
-	Width  int    `json:"width,omitempty"`
-	Height int    `json:"height,omitempty"`
-	Alt    string `json:"alt,omitempty"`
-}
+type EmojiEntry = transport.EmojiEntry
 
 // Send issues a request and waits for its reply. The connection must be
 // authenticated; before the initial auth completes, or while a reconnect is
@@ -398,12 +393,7 @@ func (c *Client) RoomList(ctx context.Context, p RoomListParams) (RoomListResult
 	return r, nil
 }
 
-// CreateThreadParams is the params for creating a thread: a room_set with
-// no room_id.
-type CreateThreadParams struct {
-	ParentRoomID string `json:"parent_room_id"`
-	Title        string `json:"title,omitempty"`
-}
+type CreateThreadParams = transport.CreateThreadParams
 
 // CreateThread creates a thread under ParentRoomID and returns the new
 // room.

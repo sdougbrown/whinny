@@ -24,7 +24,11 @@ func deps() cli.Deps {
 	env := func(k string) string { v, _ := os.LookupEnv(k); return v }
 	return cli.Deps{
 		Connect: func(ctx context.Context, cfg cli.Config) (cli.RoomClient, error) {
-			return apronws.Connect(ctx, apronws.Options{URL: cfg.URL, Token: cfg.Token})
+			client, err := apronws.Connect(ctx, apronws.Options{URL: cfg.URL, Token: cfg.Token})
+			if err != nil {
+				return nil, err
+			}
+			return apronws.RoomClient{Client: client}, nil
 		},
 		OpenStore: func() (*store.Store, error) {
 			return cli.OpenStore(env)

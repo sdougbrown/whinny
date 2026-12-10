@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
-func cannedMessages() []apronws.Message {
-	return []apronws.Message{
-		{MessageID: "m1", LogID: 1, RoomID: "r1", From: apronws.From{UserID: "u1", Name: "alice"}, Body: &apronws.Body{Text: "hello"}},
-		{MessageID: "m2", LogID: 2, RoomID: "r1", From: apronws.From{UserID: "u2", Name: "bob"}, Body: &apronws.Body{Text: "world"}},
-		{MessageID: "m3", LogID: 3, RoomID: "r1", From: apronws.From{UserID: "u1", Name: "alice"}, Body: &apronws.Body{Text: "again"}},
+func cannedMessages() []transport.Message {
+	return []transport.Message{
+		{MessageID: "m1", LogID: 1, RoomID: "r1", From: transport.From{UserID: "u1", Name: "alice"}, Body: &transport.Body{Text: "hello"}},
+		{MessageID: "m2", LogID: 2, RoomID: "r1", From: transport.From{UserID: "u2", Name: "bob"}, Body: &transport.Body{Text: "world"}},
+		{MessageID: "m3", LogID: 3, RoomID: "r1", From: transport.From{UserID: "u1", Name: "alice"}, Body: &transport.Body{Text: "again"}},
 	}
 }
 
 func historyDeps() (Deps, *fakeClient) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
-		history: apronws.HistoryResult{Messages: cannedMessages()},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
+		history: transport.HistoryResult{Messages: cannedMessages()},
 	}
 	return testDeps(c), c
 }
@@ -87,9 +87,9 @@ func TestHistoryLimitDefault(t *testing.T) {
 
 func TestHistoryReactionsAttached(t *testing.T) {
 	d, c := historyDeps()
-	c.history.Reactions = []apronws.ReactionsRecord{
-		{MessageID: "m1", LogID: 10, RoomID: "r1", Reactions: []apronws.ReactionSet{
-			{From: apronws.From{UserID: "u2", Name: "bob"}, Emojis: []string{"👍"}},
+	c.history.Reactions = []transport.ReactionsRecord{
+		{MessageID: "m1", LogID: 10, RoomID: "r1", Reactions: []transport.ReactionSet{
+			{From: transport.From{UserID: "u2", Name: "bob"}, Emojis: []string{"👍"}},
 		}},
 	}
 	res, err := HistoryHandler(d)(context.Background(),
@@ -120,60 +120,60 @@ func TestHistoryReactionsAttached(t *testing.T) {
 // §4.7: each record carries one author's complete set at that log
 // position; the last record naming an author wins.
 func TestFoldReactionsTable(t *testing.T) {
-	msgs := []apronws.Message{
+	msgs := []transport.Message{
 		{MessageID: "m1", RoomID: "r1"},
 		{MessageID: "m2", RoomID: "r1"},
 	}
-	from := func(id string) apronws.From { return apronws.From{UserID: id} }
-	rec := func(id string, sets ...apronws.ReactionSet) apronws.ReactionsRecord {
-		return apronws.ReactionsRecord{MessageID: id, RoomID: "r1", Reactions: sets}
+	from := func(id string) transport.From { return transport.From{UserID: id} }
+	rec := func(id string, sets ...transport.ReactionSet) transport.ReactionsRecord {
+		return transport.ReactionsRecord{MessageID: id, RoomID: "r1", Reactions: sets}
 	}
-	set := func(userID string, emojis ...string) apronws.ReactionSet {
-		return apronws.ReactionSet{From: from(userID), Emojis: emojis}
+	set := func(userID string, emojis ...string) transport.ReactionSet {
+		return transport.ReactionSet{From: from(userID), Emojis: emojis}
 	}
 	tests := []struct {
 		name    string
-		records []apronws.ReactionsRecord
-		want    map[string][]apronws.ReactionSet
+		records []transport.ReactionsRecord
+		want    map[string][]transport.ReactionSet
 	}{
 		{
 			name:    "later set by same author replaces",
-			records: []apronws.ReactionsRecord{rec("m1", set("A", "👍")), rec("m1", set("A", "🎉"))},
-			want:    map[string][]apronws.ReactionSet{"m1": {set("A", "🎉")}},
+			records: []transport.ReactionsRecord{rec("m1", set("A", "👍")), rec("m1", set("A", "🎉"))},
+			want:    map[string][]transport.ReactionSet{"m1": {set("A", "🎉")}},
 		},
 		{
 			name:    "clear removes the author and the message key",
-			records: []apronws.ReactionsRecord{rec("m1", set("A", "👍")), rec("m1", set("A"))},
-			want:    map[string][]apronws.ReactionSet{},
+			records: []transport.ReactionsRecord{rec("m1", set("A", "👍")), rec("m1", set("A"))},
+			want:    map[string][]transport.ReactionSet{},
 		},
 		{
 			name:    "re-add after clear",
-			records: []apronws.ReactionsRecord{rec("m1", set("A", "👍")), rec("m1", set("A")), rec("m1", set("A", "🎉"))},
-			want:    map[string][]apronws.ReactionSet{"m1": {set("A", "🎉")}},
+			records: []transport.ReactionsRecord{rec("m1", set("A", "👍")), rec("m1", set("A")), rec("m1", set("A", "🎉"))},
+			want:    map[string][]transport.ReactionSet{"m1": {set("A", "🎉")}},
 		},
 		{
 			name: "one author clears while another replaces",
-			records: []apronws.ReactionsRecord{
+			records: []transport.ReactionsRecord{
 				rec("m1", set("A", "👍"), set("B", "🎉")),
 				rec("m1", set("A")),
 				rec("m1", set("B", "🚀")),
 			},
-			want: map[string][]apronws.ReactionSet{"m1": {set("B", "🚀")}},
+			want: map[string][]transport.ReactionSet{"m1": {set("B", "🚀")}},
 		},
 		{
 			name:    "clear for a never-seen author is a no-op",
-			records: []apronws.ReactionsRecord{rec("m1", set("X"))},
-			want:    map[string][]apronws.ReactionSet{},
+			records: []transport.ReactionsRecord{rec("m1", set("X"))},
+			want:    map[string][]transport.ReactionSet{},
 		},
 		{
 			name:    "record for a message outside the window is dropped",
-			records: []apronws.ReactionsRecord{rec("m9", set("A", "👍"))},
-			want:    map[string][]apronws.ReactionSet{},
+			records: []transport.ReactionsRecord{rec("m9", set("A", "👍"))},
+			want:    map[string][]transport.ReactionSet{},
 		},
 		{
 			name:    "per-message state stays separate",
-			records: []apronws.ReactionsRecord{rec("m1", set("A", "👍")), rec("m2", set("B", "🎉"))},
-			want:    map[string][]apronws.ReactionSet{"m1": {set("A", "👍")}, "m2": {set("B", "🎉")}},
+			records: []transport.ReactionsRecord{rec("m1", set("A", "👍")), rec("m2", set("B", "🎉"))},
+			want:    map[string][]transport.ReactionSet{"m1": {set("A", "👍")}, "m2": {set("B", "🎉")}},
 		},
 	}
 	for _, tt := range tests {

@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/guard"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // DefaultRatePerMinute is the send-path rate limit when
@@ -101,7 +101,7 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer client.Close()
 		}
-		rooms, err := client.RoomList(ctx, apronws.RoomListParams{})
+		rooms, err := client.RoomList(ctx, transport.RoomListParams{})
 		if err != nil {
 			return failSend(OperationalErrorf("room list: %v", err))
 		}
@@ -117,7 +117,7 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 		postRoom := room.ID
 		var outRoomID string
 		if threadOf != "" {
-			t, err := client.CreateThread(ctx, apronws.CreateThreadParams{
+			t, err := client.CreateThread(ctx, transport.CreateThreadParams{
 				ParentRoomID: room.ID,
 				Title:        threadTitle(text),
 			})
@@ -137,16 +137,16 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 			postRoom = t.ID
 			outRoomID = t.ID
 		}
-		var rt *apronws.ReplyTo
+		var rt *transport.ReplyTo
 		if anchor := replyTo; anchor != "" {
-			rt = &apronws.ReplyTo{MessageID: anchor}
+			rt = &transport.ReplyTo{MessageID: anchor}
 		} else if threadOf != "" {
 			// The thread's first reply carries the parent message.
-			rt = &apronws.ReplyTo{MessageID: threadOf}
+			rt = &transport.ReplyTo{MessageID: threadOf}
 		}
-		res, err := client.PostMessage(ctx, apronws.PostParams{
+		res, err := client.PostMessage(ctx, transport.PostParams{
 			RoomID:  postRoom,
-			Body:    apronws.Body{Text: text},
+			Body:    transport.Body{Text: text},
 			ReplyTo: rt,
 		})
 		if err != nil {

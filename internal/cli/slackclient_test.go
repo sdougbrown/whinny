@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/slack"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // fakeSlackAPI plays the Web API endpoints the SlackClient adapter
@@ -106,9 +106,9 @@ func TestSlackClientPost(t *testing.T) {
 	c := NewSlackClient(api)
 
 	// Top-level: no reply-to means no thread_ts.
-	res, err := c.PostMessage(context.Background(), apronws.PostParams{
+	res, err := c.PostMessage(context.Background(), transport.PostParams{
 		RoomID: "C1",
-		Body:   apronws.Body{Text: "hello"},
+		Body:   transport.Body{Text: "hello"},
 	})
 	if err != nil {
 		t.Fatalf("PostMessage: %v", err)
@@ -118,10 +118,10 @@ func TestSlackClientPost(t *testing.T) {
 	}
 
 	// Reply: the reply-to message id becomes the thread_ts.
-	if _, err := c.PostMessage(context.Background(), apronws.PostParams{
+	if _, err := c.PostMessage(context.Background(), transport.PostParams{
 		RoomID:  "C1",
-		Body:    apronws.Body{Text: "reply"},
-		ReplyTo: &apronws.ReplyTo{MessageID: "1700000000.000100"},
+		Body:    transport.Body{Text: "reply"},
+		ReplyTo: &transport.ReplyTo{MessageID: "1700000000.000100"},
 	}); err != nil {
 		t.Fatalf("PostMessage (reply): %v", err)
 	}
@@ -141,7 +141,7 @@ func TestSlackClientRoomList(t *testing.T) {
 	f, api := newFakeSlackAPI(t)
 	c := NewSlackClient(api)
 
-	res, err := c.RoomList(context.Background(), apronws.RoomListParams{})
+	res, err := c.RoomList(context.Background(), transport.RoomListParams{})
 	if err != nil {
 		t.Fatalf("RoomList: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestSlackClientHistory(t *testing.T) {
 	f, api := newFakeSlackAPI(t)
 	c := NewSlackClient(api)
 
-	res, err := c.History(context.Background(), apronws.HistoryParams{RoomID: "C1", Limit: 20})
+	res, err := c.History(context.Background(), transport.HistoryParams{RoomID: "C1", Limit: 20})
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestSlackClientHistory(t *testing.T) {
 	// The ts converts to a log position so cursor filtering works, and
 	// the mapping keeps the contract's oldest-first order (Slack's wire
 	// order is newest first).
-	if m0.LogID != apronws.LogID(slack.TSToCursor("1700000000.000100")) {
+	if m0.LogID != transport.LogID(slack.TSToCursor("1700000000.000100")) {
 		t.Fatalf("first log_id = %d, want the ts-derived cursor", m0.LogID)
 	}
 	if m1.LogID <= m0.LogID {
@@ -217,7 +217,7 @@ func TestSlackClientCreateThread(t *testing.T) {
 	_, api := newFakeSlackAPI(t)
 	c := NewSlackClient(api)
 
-	_, err := c.CreateThread(context.Background(), apronws.CreateThreadParams{ParentRoomID: "C1"})
+	_, err := c.CreateThread(context.Background(), transport.CreateThreadParams{ParentRoomID: "C1"})
 	if err == nil {
 		t.Fatalf("CreateThread: want a usage error, got nil")
 	}
@@ -249,7 +249,7 @@ func TestSlackClientHistorySelfBotAttribution(t *testing.T) {
 	]}`
 	c := NewSlackClient(api)
 
-	res, err := c.History(context.Background(), apronws.HistoryParams{RoomID: "C1", Limit: 20})
+	res, err := c.History(context.Background(), transport.HistoryParams{RoomID: "C1", Limit: 20})
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestSlackClientHistoryTombstone(t *testing.T) {
 	]}`
 	c := NewSlackClient(api)
 
-	res, err := c.History(context.Background(), apronws.HistoryParams{RoomID: "C1", Limit: 20})
+	res, err := c.History(context.Background(), transport.HistoryParams{RoomID: "C1", Limit: 20})
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestSlackClientHistorySurvivesAuthFailure(t *testing.T) {
 	]}`
 	c := NewSlackClient(api)
 
-	res, err := c.History(context.Background(), apronws.HistoryParams{RoomID: "C1", Limit: 20})
+	res, err := c.History(context.Background(), transport.HistoryParams{RoomID: "C1", Limit: 20})
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}

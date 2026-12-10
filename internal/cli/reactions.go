@@ -12,6 +12,7 @@ import (
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/guard"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // maxEmojiList caps the emoji catalog rows the --list text output
@@ -77,7 +78,7 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 	if owned {
 		defer client.Close()
 	}
-	rooms, err := client.RoomList(ctx, apronws.RoomListParams{})
+	rooms, err := client.RoomList(ctx, transport.RoomListParams{})
 	if err != nil {
 		return failSend(OperationalErrorf("room list: %v", err))
 	}

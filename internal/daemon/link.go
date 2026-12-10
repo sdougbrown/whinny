@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/wake"
 )
 
@@ -53,7 +54,7 @@ type LinkEvent struct {
 	// ImageURL is the first image attachment's URL, "" when none.
 	ImageURL string
 	// Rec is the full reaction-set record on a KindReaction event.
-	Rec *apronws.ReactionsRecord
+	Rec *transport.ReactionsRecord
 }
 
 // RoomRef is one room the bot is in.
@@ -135,11 +136,12 @@ func apronEvent(rec apronws.Record) (LinkEvent, bool) {
 		if rec.Reactions == nil {
 			return LinkEvent{}, false
 		}
+		reactions := apronws.Reaction(*rec.Reactions)
 		return LinkEvent{
 			Kind:   KindReaction,
 			RoomID: rec.Reactions.RoomID,
 			Cursor: int64(rec.Reactions.LogID),
-			Rec:    rec.Reactions,
+			Rec:    &reactions,
 		}, true
 	}
 	if rec.Kind != apronws.KindMessage || rec.Message == nil || rec.Message.Deleted {

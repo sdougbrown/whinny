@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
 )
@@ -54,7 +54,7 @@ func BuildEnvelope(d wake.Decision, msg wake.Msg) Envelope {
 // a message: the header is the standard wake line with kind=reaction
 // and the reacting author, and the body is the reaction set's emoji —
 // one author per line when several sets arrived.
-func ReactionEnvelope(rec apronws.ReactionsRecord) Envelope {
+func ReactionEnvelope(rec transport.ReactionsRecord) Envelope {
 	var b strings.Builder
 	b.WriteString("[wake kind=reaction room=")
 	b.WriteString(quoteHeader(rec.RoomID))
@@ -104,7 +104,7 @@ func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool) Envel
 	return env
 }
 
-func (c Config) reactionEnvelope(rec apronws.ReactionsRecord) Envelope {
+func (c Config) reactionEnvelope(rec transport.ReactionsRecord) Envelope {
 	first := rec.Reactions[0].From
 	for _, set := range rec.Reactions[1:] {
 		if set.From.UserID != first.UserID {
