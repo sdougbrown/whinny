@@ -40,7 +40,7 @@ jobs:
           fi
           sha256sum --check --strict checksums.txt
           for archive in whinny_*.tar.gz; do
-            tar -tzf "$archive" whinny README.md LICENSE docs/reference.md
+            tar -tzf "$archive" whinny README.md LICENSE docs/reference.md docs/embedding.md
           done
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
