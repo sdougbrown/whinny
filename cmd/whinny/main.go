@@ -3,10 +3,11 @@ package main
 
 import (
 	"context"
+	"os"
+
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/cli"
 	"github.com/sdougbrown/whinny/internal/store"
-	"os"
 )
 
 func main() {
