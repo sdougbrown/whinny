@@ -159,19 +159,14 @@ func (c Config) WithDefaults() Config {
 	return c
 }
 
-// Validate rejects an unknown mode, delivery backend, or transport.
+// Validate rejects an unknown mode or delivery backend.
 // An empty self identity is rejected for apron: with an empty user id
 // the self-post firebreak (m.From.UserID == Self.UserID) matches every
 // post, and the daemon would evaluate its own posts and self-wake. The
 // slack transport may leave it empty: Run resolves the bot's user id
 // from auth.test at startup.
 func (c Config) Validate() error {
-	switch c.Transport {
-	case "", TransportApron, TransportSlack:
-	default:
-		return fmt.Errorf("unknown transport %q (want %q or %q)", c.Transport, TransportApron, TransportSlack)
-	}
-	if c.Self.UserID == "" && c.Transport != TransportSlack {
+	if c.Self.UserID == "" && (c.Transport == "" || c.Transport == TransportApron) {
 		return fmt.Errorf("self.user_id is empty: set it to the bot's apron user id (the self-post firebreak compares against it)")
 	}
 	switch c.Mode {

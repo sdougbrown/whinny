@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/sdougbrown/whinny/internal/slacklink"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/wake"
 )
 
@@ -124,13 +126,13 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- Run(ctx, cfg, Deps{
-			Store:        st,
-			Deliver:      dlv,
-			Clock:        clock,
-			Now:          clock.Now,
-			Ticker:       func(time.Duration) Ticker { return ticker },
-			Wait:         func(time.Duration) {},
-			SlackBaseURL: api.URL,
+			Store:   st,
+			Deliver: dlv,
+			Clock:   clock,
+			Now:     clock.Now,
+			Ticker:  func(time.Duration) Ticker { return ticker },
+			Wait:    func(time.Duration) {},
+			Open:    slacklink.OpenTransport, Settings: transport.Settings{BotToken: cfg.BotToken, AppToken: cfg.AppToken, SlackBaseURL: api.URL, Listen: true},
 		})
 	}()
 
@@ -218,7 +220,7 @@ func TestSlackReplyObserver(t *testing.T) {
 			// auth.test ("U9"); Peers names one peer bot the firebreak
 			// must skip.
 			Peers: wake.Peers{"UPEER": wake.Peer{Name: "peer", IsBot: true}}},
-			Deps{Store: st, Deliver: newFakeDeliverer(), SlackBaseURL: api.URL,
+			Deps{Store: st, Deliver: newFakeDeliverer(), Open: slacklink.OpenTransport, Settings: transport.Settings{BotToken: "xoxb-test", AppToken: "xapp-test", SlackBaseURL: api.URL, Listen: true},
 				ObserveReply: func(ev LinkEvent) { seen <- ev }})
 	}()
 	var conn *websocket.Conn

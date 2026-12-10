@@ -8,12 +8,13 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // Deliverer delivers one wake envelope to one agent.
@@ -26,25 +27,13 @@ type Deliverer interface {
 // directory it owns; the returned cleanup removes that directory and is
 // safe to call nil. exec and resume share the spawn shape: the envelope
 // goes to the command's stdin.
-func NewDeliverer(cfg Config, stdout io.Writer) (Deliverer, func(), error) {
+func NewDeliverer(cfg Config, stdout io.Writer, fetch transport.ImageFetcher) (Deliverer, func(), error) {
 	switch cfg.Deliver {
 	case DeliverExec, DeliverResume:
 		return &execDeliverer{cmd: cfg.ExecCmd}, func() {}, nil
 	case DeliverSocket:
 		return &socketDeliverer{url: cfg.SocketURL, client: &http.Client{Timeout: SocketTimeout}}, func() {}, nil
 	case DeliverFeed:
-		originScheme, originHost, err := apronOrigin(cfg.URL)
-		if err != nil {
-			return nil, nil, fmt.Errorf("daemon: derive apron origin: %w", err)
-		}
-		// The fetcher is per transport: apron is same-origin only, Slack
-		// is bearer-authenticated and restricted to slack.com hosts.
-		var fetch imageFetcher
-		if cfg.Transport == TransportSlack {
-			fetch = newSlackFetcher(cfg.BotToken)
-		} else {
-			fetch = newApronFetcher(originScheme, originHost)
-		}
 		f := &feedDeliverer{out: stdout, fetch: fetch}
 		return f, func() { f.cleanup() }, nil
 	default:
@@ -123,17 +112,12 @@ type FeedImage struct {
 // embed bytes are fetched into a per-run temp directory and referenced
 // by path — never base64, never a URL for the consumer to fetch.
 //
-// The image fetch is SSRF-guarded by the transport's fetcher: apron is
-// restricted to the apron origin (scheme+host) derived from the
-// configured endpoint with cross-origin and cross-scheme redirects
-// refused, Slack is restricted to slack.com hosts with the bot token's
-// bearer auth. The fetch is bounded by a 5s timeout, and the temp
-// directory is capped at maxImageFiles files (the oldest is evicted
-// before a new one is written).
+// The injected fetcher owns the image origin policy. Fetches are bounded
+// by a timeout, and the temp directory is capped at maxImageFiles files.
 type feedDeliverer struct {
 	out     io.Writer
 	outMu   sync.Mutex // guards out: queue flushes are concurrent
-	fetch   imageFetcher
+	fetch   transport.ImageFetcher
 	dir     string
 	dirMu   sync.Mutex
 	filesMu sync.Mutex
@@ -146,24 +130,6 @@ const maxImageFiles = 50
 
 // imageFetchTimeout bounds one image fetch.
 const imageFetchTimeout = 5 * time.Second
-
-// apronOrigin derives the fetch origin (scheme+host) from the apron
-// endpoint: a ws/wss scheme maps to http/https for the image fetch, and
-// the host is the endpoint's host.
-func apronOrigin(u string) (string, string, error) {
-	p, err := url.Parse(u)
-	if err != nil {
-		return "", "", err
-	}
-	scheme := strings.ToLower(p.Scheme)
-	switch scheme {
-	case "ws":
-		scheme = "http"
-	case "wss":
-		scheme = "https"
-	}
-	return scheme, p.Host, nil
-}
 
 // getDir returns the image temp directory, creating it on first use.
 func (d *feedDeliverer) getDir() (string, error) {
@@ -181,7 +147,7 @@ func (d *feedDeliverer) getDir() (string, error) {
 
 func (d *feedDeliverer) Deliver(ctx context.Context, _ string, env Envelope) error {
 	rec := FeedRecord{Text: env.Text, From: env.From}
-	if env.ImageURL != "" {
+	if env.ImageURL != "" && d.fetch != nil {
 		if img, err := d.fetchImage(ctx, env.ImageURL); err != nil {
 			log.Printf("daemon: fetch image embed %s: %v", env.ImageURL, err)
 		} else {

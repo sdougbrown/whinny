@@ -9,15 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sdougbrown/whinny/internal/apronlink"
-	"github.com/sdougbrown/whinny/internal/apronws"
-	"github.com/sdougbrown/whinny/internal/slack"
-	"github.com/sdougbrown/whinny/internal/slack/slackws"
-	"github.com/sdougbrown/whinny/internal/slacklink"
 	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/internal/transport"
-	"github.com/sdougbrown/whinny/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // Ticker is the expiry-sweep tick source; tests inject one they control.
@@ -35,16 +30,13 @@ func (t realTicker) Stop()               { t.t.Stop() }
 // newRealTicker builds the production ticker.
 func newRealTicker(d time.Duration) Ticker { return realTicker{t: time.NewTicker(d)} }
 
-// Deps carries the injected dependencies. Link may be set to run the
-// daemon over any transport (tests inject a fake); otherwise Client may
-// be set (wrapped in the apron adapter), and when both are nil Run
-// connects through apronws itself and owns the client. Setting both is
-// an error: Run rejects it before any dial.
+// Deps carries the daemon's dependencies. If Link is nil, Run opens and owns a transport.
 type Deps struct {
-	Client  *apronws.Client
-	Link    Link
-	Store   *store.Store
-	Deliver Deliverer
+	Open     transport.Open
+	Settings transport.Settings
+	Link     Link
+	Store    *store.Store
+	Deliver  Deliverer
 	// ObserveReply receives distinct replies independently of the room cursor.
 	ObserveReply func(LinkEvent)
 	// Clock is the policy's time source (ambient gate valves). Nil falls
@@ -59,11 +51,6 @@ type Deps struct {
 	// Wait is the pause between history-lookup retries. Nil falls back
 	// to time.Sleep.
 	Wait func(time.Duration)
-	// SlackBaseURL, if set, overrides the Slack Web API base URL (tests
-	// point it at a fake server); it covers both the Web API client and
-	// the Socket Mode apps.connections.open call. Empty uses the real
-	// API.
-	SlackBaseURL string
 }
 
 // daemon is the run-loop state: one connected link, one store, one
@@ -95,8 +82,7 @@ type daemon struct {
 
 // Run drives the daemon until ctx is done: it validates the config
 // (including the delivery backend, before any connection is attempted),
-// builds the transport link (injected Link, injected apron client, or a
-// fresh apron connection), drains stale queued wakes for its agent, then
+// uses the injected link or opens a transport, drains stale queued wakes for its agent, then
 // loops over inbound events and the expiry sweep. It returns nil on
 // clean shutdown (ctx cancel or link close).
 func Run(ctx context.Context, cfg Config, deps Deps) error {
@@ -114,15 +100,6 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}
 	if deps.Deliver == nil {
 		return errNilDep("deliverer")
-	}
-	// The two transport-injection paths are mutually exclusive: an
-	// injected Link and an apron Client both driving the run is a
-	// wiring mistake, rejected before any dial.
-	if deps.Link != nil && deps.Client != nil {
-		return fmt.Errorf("daemon: Deps sets both Link and Client; set exactly one")
-	}
-	if deps.Client != nil && cfg.Transport == TransportSlack {
-		return fmt.Errorf("daemon: Deps sets Client with the slack transport; an injected apron client is unusable — set Link or drop Client")
 	}
 	now := deps.Now
 	if now == nil {
@@ -159,61 +136,31 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	// transport's read loop.
 	catchUp := func() { d.catchUp(ctx) }
 
-	switch {
-	case deps.Link != nil:
-		d.link = deps.Link
-	case cfg.Transport == TransportSlack:
-		apiOpts := []slack.ClientOption{}
-		if deps.SlackBaseURL != "" {
-			apiOpts = append(apiOpts, slack.WithBaseURL(deps.SlackBaseURL))
+	d.link = deps.Link
+	if d.link == nil {
+		if deps.Open == nil {
+			return errNilDep("transport opener")
 		}
-		api := slack.NewClient(cfg.BotToken, apiOpts...)
-		wsOpts := slackws.Options{AppToken: cfg.AppToken}
-		if deps.SlackBaseURL != "" {
-			wsOpts.BaseURL = deps.SlackBaseURL
-		}
-		ws, err := slackws.Connect(ctx, wsOpts)
+		link, err := deps.Open(ctx, deps.Settings)
 		if err != nil {
 			return err
 		}
-		defer ws.Close()
-		link := slacklink.New(api, ws)
-		// The bot's user id drives the self-post firebreak; resolve it
-		// from the server when the config leaves it empty.
-		if err := link.Identify(ctx); err != nil {
-			return err
+		if link == nil {
+			return errNilDep("transport")
 		}
-		if cfg.Self.UserID == "" {
-			cfg.Self.UserID = link.SelfUserID()
-		} else if cfg.Self.UserID != link.SelfUserID() {
-			// A stale configured id silently bypasses the self-post
-			// firebreak (senders are attributed by the resolved ids),
-			// so the resolved id wins and the mismatch is loud.
-			log.Printf("daemon: configured self.user_id %q does not match the Slack identity %q; using %q",
-				cfg.Self.UserID, link.SelfUserID(), link.SelfUserID())
-			cfg.Self.UserID = link.SelfUserID()
-		}
-		// The daemon struct holds its own copy of cfg (built before the
-		// transport switch); carry the resolved id through so the policy
-		// reads it.
-		d.cfg.Self.UserID = cfg.Self.UserID
+		defer link.Close()
 		d.link = link
-		log.Printf("daemon: connected to slack as %s", link.SelfUserID())
-	default:
-		client := deps.Client
-		if client == nil {
-			var err error
-			client, err = apronws.Connect(ctx, apronws.Options{URL: cfg.URL, Token: cfg.Token})
-			if err != nil {
-				return err
+	}
+	if identity, ok := d.link.(interface{ SelfUserID() string }); ok {
+		if id := identity.SelfUserID(); id != "" {
+			if cfg.Self.UserID != "" && cfg.Self.UserID != id {
+				log.Printf("daemon: configured self.user_id %q does not match resolved identity %q; using resolved identity", cfg.Self.UserID, id)
 			}
-			defer client.Close()
-			// The connection is authenticated at this point, so pushes for
-			// the bot's rooms arrive from here on. Operators and scripts
-			// wait on this line to know the daemon is live.
-			log.Printf("daemon: connected to %s", cfg.URL)
+			d.cfg.Self.UserID = id
 		}
-		d.link = apronlink.New(client)
+	}
+	if d.cfg.Self.UserID == "" {
+		return fmt.Errorf("daemon: self.user_id is empty: transport did not resolve an identity")
 	}
 	d.hist = newHistoryCache(d.link)
 	// A delete tombstone carries no body to evaluate, but its author is

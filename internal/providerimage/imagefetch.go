@@ -1,4 +1,4 @@
-package daemon
+package providerimage
 
 import (
 	"context"
@@ -12,14 +12,26 @@ import (
 	"strings"
 )
 
-// imageFetcher fetches one image URL and returns the bytes and the
-// response's Content-Type (parameter stripped, trimmed). Each
-// implementation owns its SSRF posture: the apron fetcher is
-// same-origin only, the Slack fetcher is restricted to slack.com
-// hosts and carries the bot token's bearer auth.
-type imageFetcher interface {
-	Fetch(ctx context.Context, rawURL string) (data []byte, mediaType string, err error)
+const MaxImageBytes = 20 << 20
+
+// Apron constructs a same-origin fetcher from the websocket endpoint.
+func Apron(endpoint string) (*apronFetcher, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch scheme {
+	case "ws":
+		scheme = "http"
+	case "wss":
+		scheme = "https"
+	}
+	return newApronFetcher(scheme, u.Host), nil
 }
+
+// Slack constructs a bearer-authenticated Slack image fetcher.
+func Slack(token string) *slackFetcher { return newSlackFetcher(token) }
 
 // apronFetcher fetches images restricted to the apron origin (scheme +
 // host) derived from the configured endpoint; cross-origin and
