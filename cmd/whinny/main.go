@@ -2,32 +2,23 @@
 package main
 
 import (
-	"context"
+	"fmt"
 	"os"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
-	"github.com/sdougbrown/whinny/internal/cli"
-	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny"
+	"github.com/sdougbrown/whinny/transport"
+	"github.com/sdougbrown/whinny/transport/apron"
+	"github.com/sdougbrown/whinny/transport/slack"
 )
 
 func main() {
-	os.Exit(cli.Run(cli.App(deps()), os.Args[1:], os.Stdout, os.Stderr))
-}
-
-func deps() cli.Deps {
-	env := func(k string) string { v, _ := os.LookupEnv(k); return v }
-	return cli.Deps{
-		Connect: func(ctx context.Context, cfg cli.Config) (cli.RoomClient, error) {
-			client, err := apronws.Connect(ctx, apronws.Options{URL: cfg.URL, Token: cfg.Token})
-			if err != nil {
-				return nil, err
-			}
-			return apronws.RoomClient{Client: client}, nil
-		},
-		OpenStore: func() (*store.Store, error) {
-			return cli.OpenStore(env)
-		},
-		Env:   env,
-		Stdin: os.Stdin,
+	app, err := whinny.New(whinny.Config{DefaultTransport: "apron", Transports: map[string]transport.Provider{
+		"apron": apron.New(),
+		"slack": slack.New(),
+	}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
+	os.Exit(app.Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }

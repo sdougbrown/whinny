@@ -23,7 +23,7 @@ func TestOpenTransport(t *testing.T) {
 			f.ReportError(err)
 		}
 	}()
-	p, err := OpenTransport(ctx, transport.Settings{URL: f.WSURL(), Token: "test"})
+	p, err := OpenTransport(ctx, transport.Settings{URL: f.WSURL(), Token: "test-token"})
 	if err != nil {
 		t.Fatal(err)
 	}

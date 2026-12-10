@@ -479,6 +479,7 @@ func TestObservedReply(t *testing.T) {
 	t.Run("a real reply maps to the observed reply", func(t *testing.T) {
 		ev := daemon.LinkEvent{
 			RoomID: "C1",
+			Cursor: 1700000000000400,
 			Msg: wake.Msg{
 				MessageID: "1700000000.000400",
 				ReplyTo:   "1700000000.000050",

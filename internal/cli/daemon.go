@@ -17,8 +17,8 @@ import (
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/daemon"
 	"github.com/sdougbrown/whinny/internal/mcpevents"
-	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/wake"
 )
 
@@ -38,7 +38,21 @@ const DaemonConfigPath = ".config/whinny/daemon.json"
 // --config <path>.
 func DaemonHandler(d Deps) clicontract.RawFunc {
 	return func(ctx context.Context, inv clicontract.Invocation, stdout io.Writer) error {
-		cfg, err := ResolveDaemonConfig(inv, d.env())
+		var provider transport.Provider
+		var settings transport.Settings
+		cfg, err := resolveDaemonConfig(inv, d.env(), func(cfg *daemon.Config) error {
+			if d.Providers == nil {
+				return resolveStockDaemonTransport(cfg, inv, d.env())
+			}
+			var err error
+			provider, cfg.Transport, err = d.selectTransport(cfg.Transport)
+			if err != nil {
+				return err
+			}
+			settings, err = d.transportSettings(provider, inv, true)
+			cfg.URL, cfg.Token, cfg.BotToken, cfg.AppToken = settings.URL, settings.Token, settings.BotToken, settings.AppToken
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -49,7 +63,14 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 		if owned {
 			defer st.Close()
 		}
-		dlv, cleanup, err := daemon.NewDeliverer(cfg, stdout)
+		var fetch transport.ImageFetcher
+		if cfg.Deliver == daemon.DeliverFeed && provider.Images != nil {
+			fetch, err = provider.Images(settings)
+			if err != nil {
+				return err
+			}
+		}
+		dlv, cleanup, err := daemon.NewDeliverer(cfg, stdout, fetch)
 		if err != nil {
 			return err
 		}
@@ -65,7 +86,7 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 		if run == nil {
 			run = daemon.Run
 		}
-		deps := daemon.Deps{Store: st, Deliver: dlv}
+		deps := daemon.Deps{Store: st, Deliver: dlv, Open: provider.Open, Settings: settings}
 		if path := d.env()("WHINNY_MCP_CONFIG"); path != "" {
 			if cfg.Transport != daemon.TransportSlack {
 				return UsageErrorf("WHINNY_MCP_CONFIG requires Slack transport")
@@ -114,7 +135,7 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 // bridge observes, reporting ok=false when the message id is not a valid
 // Slack ts (the cursor is non-positive).
 func observedReply(ev daemon.LinkEvent) (mcpevents.Reply, bool) {
-	ts := slack.TSToCursor(ev.Msg.MessageID)
+	ts := ev.Cursor
 	if ts <= 0 {
 		return mcpevents.Reply{}, false
 	}
@@ -183,6 +204,12 @@ type daemonAmbientJSON struct {
 // ~/.config/whinny/daemon.json (optional: a missing default file is not
 // an error; a missing explicit one is).
 func ResolveDaemonConfig(inv clicontract.Invocation, env func(string) string) (daemon.Config, error) {
+	return resolveDaemonConfig(inv, env, func(cfg *daemon.Config) error {
+		return resolveStockDaemonTransport(cfg, inv, env)
+	})
+}
+
+func resolveDaemonConfig(inv clicontract.Invocation, env func(string) string, resolve func(*daemon.Config) error) (daemon.Config, error) {
 	path := inv.Flags["config"]
 	if path == "" {
 		path = env("WHINNY_CONFIG")
@@ -226,19 +253,9 @@ func ResolveDaemonConfig(inv clicontract.Invocation, env func(string) string) (d
 	} else if v := env("WHINNY_TRANSPORT"); v != "" {
 		cfg.Transport = v
 	}
-	if cfg.Transport == "" {
-		cfg.Transport = daemon.TransportApron
+	if err := resolve(&cfg); err != nil {
+		return daemon.Config{}, err
 	}
-	if cfg.Transport != daemon.TransportSlack {
-		endpoint, err := ResolveConfig(inv.Flags["url"], inv.Flags["token"], env)
-		if err != nil {
-			return daemon.Config{}, err
-		}
-		cfg.URL = endpoint.URL
-		cfg.Token = endpoint.Token
-	}
-	cfg.BotToken = env("SLACK_BOT_TOKEN")
-	cfg.AppToken = env("SLACK_APP_TOKEN")
 	if p, err := StorePath(env); err == nil {
 		cfg.DBPath = p
 	}
@@ -267,6 +284,21 @@ func ResolveDaemonConfig(inv clicontract.Invocation, env func(string) string) (d
 		return daemon.Config{}, UsageErrorf("daemon: %v", err)
 	}
 	return cfg, nil
+}
+
+func resolveStockDaemonTransport(cfg *daemon.Config, inv clicontract.Invocation, env func(string) string) error {
+	if cfg.Transport == "" {
+		cfg.Transport = daemon.TransportApron
+	}
+	if cfg.Transport != daemon.TransportSlack {
+		endpoint, err := ResolveConfig(inv.Flags["url"], inv.Flags["token"], env)
+		if err != nil {
+			return err
+		}
+		cfg.URL, cfg.Token = endpoint.URL, endpoint.Token
+	}
+	cfg.BotToken, cfg.AppToken = env("SLACK_BOT_TOKEN"), env("SLACK_APP_TOKEN")
+	return nil
 }
 
 // parseDaemonConfig decodes the JSON config file.

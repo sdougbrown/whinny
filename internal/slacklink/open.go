@@ -41,5 +41,7 @@ func OpenTransport(ctx context.Context, settings transport.Settings) (transport.
 			return nil, err
 		}
 	}
-	return &provider{SlackClient: NewSlackClient(api, fmt.Errorf), slackLink: link}, nil
+	return &provider{SlackClient: NewSlackClient(api, func(format string, args ...any) error {
+		return &transport.InputError{Message: fmt.Sprintf(format, args...)}
+	}), slackLink: link}, nil
 }

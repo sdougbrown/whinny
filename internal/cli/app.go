@@ -7,6 +7,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,8 +15,8 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/daemon"
-	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // Name is the CLI name.
@@ -27,8 +28,10 @@ var Version = "devel"
 // Deps carries the runtime dependencies the handlers use.
 type Deps struct {
 	// Name and Version override the built-in CLI identity when non-empty.
-	Name    string
-	Version string
+	Name             string
+	Version          string
+	Providers        map[string]transport.Provider
+	DefaultTransport string
 	// Client is a pre-connected room client (tests); when nil, the
 	// handler connects through Connect.
 	Client RoomClient
@@ -72,29 +75,62 @@ func (d Deps) connect(ctx context.Context, inv clicontract.Invocation) (RoomClie
 	if d.Client != nil {
 		return d.Client, false, nil
 	}
-	switch d.env()("WHINNY_TRANSPORT") {
-	case "", string(daemon.TransportApron):
+	if d.Providers == nil && d.Connect != nil {
 		cfg, err := ResolveConfig(inv.Flags["url"], inv.Flags["token"], d.env())
 		if err != nil {
 			return nil, false, err
-		}
-		if d.Connect == nil {
-			return nil, false, OperationalErrorf("no apron connection available")
 		}
 		c, err := d.Connect(ctx, cfg)
 		if err != nil {
 			return nil, false, OperationalErrorf("connect to %s: %v", cfg.URL, err)
 		}
 		return c, true, nil
-	case string(daemon.TransportSlack):
-		token := d.env()("SLACK_BOT_TOKEN")
-		if token == "" {
-			return nil, false, UsageErrorf("slack transport: set SLACK_BOT_TOKEN")
-		}
-		return NewSlackClient(slack.NewClient(token)), true, nil
-	default:
-		return nil, false, UsageErrorf("unknown WHINNY_TRANSPORT %q (want %s or %s)", d.env()("WHINNY_TRANSPORT"), daemon.TransportApron, daemon.TransportSlack)
 	}
+	provider, name, err := d.selectTransport(d.env()("WHINNY_TRANSPORT"))
+	if err != nil {
+		return nil, false, err
+	}
+	settings, err := d.transportSettings(provider, inv, false)
+	if err != nil {
+		return nil, false, err
+	}
+	client, err := provider.Open(ctx, settings)
+	if err != nil {
+		var input *transport.InputError
+		if errors.As(err, &input) {
+			return nil, false, UsageErrorf("%s", input)
+		}
+		endpoint := settings.URL
+		if endpoint == "" {
+			endpoint = name
+		}
+		return nil, false, OperationalErrorf("connect to %s: %v", endpoint, err)
+	}
+	return client, true, nil
+}
+
+func (d Deps) selectTransport(name string) (transport.Provider, string, error) {
+	if name == "" {
+		name = d.DefaultTransport
+	}
+	p, ok := d.Providers[name]
+	if !ok || p.Open == nil {
+		return transport.Provider{}, name, UsageErrorf("transport %q is not linked into this binary", name)
+	}
+	return p, name, nil
+}
+
+func (d Deps) transportSettings(p transport.Provider, inv clicontract.Invocation, listen bool) (transport.Settings, error) {
+	var out transport.Settings
+	if p.Resolve != nil {
+		var err error
+		out, err = p.Resolve(transport.Inputs{Env: d.env(), Flag: func(key string) string { return inv.Flags[key] }, Listen: listen})
+		if err != nil {
+			return transport.Settings{}, UsageErrorf("%s", err)
+		}
+	}
+	out.Listen = listen
+	return out, nil
 }
 
 // storeOwned returns the state store the handler uses and whether the
