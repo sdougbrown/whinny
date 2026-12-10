@@ -1,12 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/cli-contract/registry"
 )
 
 func TestAppValidates(t *testing.T) {
@@ -56,12 +56,16 @@ func TestSchemaDocument(t *testing.T) {
 }
 
 func TestManifest(t *testing.T) {
-	b, err := registry.Manifest(App(Deps{}), registry.Options{Binary: Name, CommonFlags: []string{"url", "token"}})
-	if err != nil {
-		t.Fatalf("Manifest: %v", err)
+	var out bytes.Buffer
+	for _, cmd := range App(Deps{}).Commands {
+		if cmd.Name == "manifest" {
+			if err := cmd.Raw(context.Background(), clicontract.Invocation{}, &out); err != nil {
+				t.Fatalf("manifest: %v", err)
+			}
+		}
 	}
 	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &m); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	tools, ok := m["tools"].(map[string]any)
@@ -71,11 +75,57 @@ func TestManifest(t *testing.T) {
 	for _, name := range []string{
 		"whinny-post", "whinny-history", "whinny-rooms",
 		"whinny-watch-add", "whinny-watch-cancel", "whinny-watch-list",
-		"whinny-quiet", "whinny-resume",
-		"whinny-schema", "whinny-manifest", "whinny-version",
+		"whinny-quiet", "whinny-resume", "whinny-version",
 	} {
 		if _, ok := tools[name]; !ok {
 			t.Fatalf("tools missing %q", name)
+		}
+	}
+	for name, value := range tools {
+		tool := value.(map[string]any)
+		env, _ := tool["env"].(map[string]any)
+		for _, key := range []string{"WHINNY_TRANSPORT", "WHINNY_DB", "WHINNY_URL", "WHINNY_TOKEN", "APRON_URL", "APRON_TOKEN", "SLACK_BOT_TOKEN", "WHINNY_RATE_PER_MINUTE"} {
+			if env[key] != "env?:"+key {
+				t.Errorf("%s env %s = %v", name, key, env[key])
+			}
+		}
+	}
+}
+
+func TestSharedManifestBindsWatchCallback(t *testing.T) {
+	app := App(Deps{})
+	for _, shared := range []bool{false, true, false} {
+		var out bytes.Buffer
+		for _, cmd := range app.Commands {
+			if cmd.Name == "manifest" {
+				inv := clicontract.Invocation{Bools: map[string]bool{"shared": shared}}
+				if err := cmd.Raw(context.Background(), inv, &out); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		var manifest struct {
+			Tools map[string]struct {
+				InputSchema struct{ Properties map[string]json.RawMessage }
+				Bindings    []struct{ Property, Flag string }
+			}
+		}
+		if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		tool := manifest.Tools["whinny-watch-add"]
+		if _, ok := tool.InputSchema.Properties["room"]; !ok {
+			t.Fatal("watch-add lost its room input")
+		}
+		for _, name := range []string{"owner", "on-fire"} {
+			_, inSchema := tool.InputSchema.Properties[name]
+			bound := false
+			for _, binding := range tool.Bindings {
+				bound = bound || binding.Property == name && binding.Flag == "--"+name
+			}
+			if inSchema != shared || bound != shared {
+				t.Errorf("shared=%v: %s in schema=%v, argv-bound=%v", shared, name, inSchema, bound)
+			}
 		}
 	}
 }

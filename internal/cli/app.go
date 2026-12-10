@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/cli-contract/registry"
 	"github.com/sdougbrown/whinny/internal/daemon"
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/store"
@@ -281,13 +280,11 @@ func App(d Deps) *clicontract.App {
 			{
 				Name:  "manifest",
 				Short: "print this tool's cli-registry manifest",
+				Flags: []clicontract.Flag{
+					{Name: "shared", Kind: clicontract.Bool, Usage: "expose watch callback registration for trusted shared-mode callers"},
+				},
 				Raw: func(ctx context.Context, inv clicontract.Invocation, stdout io.Writer) error {
-					b, err := registry.Manifest(self, registry.Options{Binary: Name, CommonFlags: []string{"url", "token"}})
-					if err != nil {
-						return err
-					}
-					_, err = stdout.Write(b)
-					return err
+					return writeManifest(stdout, self, inv.Bools["shared"])
 				},
 				Output: clicontract.Output{Mode: clicontract.OutputRaw, SuccessExitCodes: []int{0}},
 			},
