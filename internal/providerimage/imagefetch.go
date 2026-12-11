@@ -97,11 +97,14 @@ func newSlackFetcher(token string) *slackFetcher {
 	return f
 }
 
-// Fetch fetches rawURL, refusing any URL off a slack.com host.
+// Fetch attaches the bot token only to HTTPS requests to an allowed Slack host.
 func (f *slackFetcher) Fetch(ctx context.Context, rawURL string) ([]byte, string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, "", err
+	}
+	if u.Scheme != "https" {
+		return nil, "", errors.New("Slack image fetch requires https")
 	}
 	if !f.hostAllowed(u.Host) {
 		return nil, "", fmt.Errorf("refusing off-origin image fetch %s (want a slack.com host)", rawURL)

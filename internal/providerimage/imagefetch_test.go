@@ -7,15 +7,33 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
+
+func TestSlackFetcherRefusesInitialHTTP(t *testing.T) {
+	var fetched atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fetched.Store(true)
+		w.Write([]byte("image"))
+	}))
+	t.Cleanup(srv.Close)
+	f := newSlackFetcher("fixture-token")
+	f.hostAllowed = func(string) bool { return true }
+	if _, _, err := f.Fetch(context.Background(), srv.URL); err == nil {
+		t.Error("initial HTTP fetch succeeded")
+	}
+	if fetched.Load() {
+		t.Error("sent a request before checking HTTPS")
+	}
+}
 
 // TestSlackFetcherSendsBearerAuth: the Slack fetcher sends the bot
 // token as a bearer header and returns the bytes and media type.
 func TestSlackFetcherSendsBearerAuth(t *testing.T) {
 	png := append([]byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}, bytes.Repeat([]byte{0}, 100)...)
 	var gotAuth string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(png)
@@ -24,6 +42,7 @@ func TestSlackFetcherSendsBearerAuth(t *testing.T) {
 
 	f := newSlackFetcher("xoxb-test-token")
 	f.hostAllowed = func(string) bool { return true }
+	f.client.Transport = srv.Client().Transport
 	data, media, err := f.Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -43,7 +62,7 @@ func TestSlackFetcherSendsBearerAuth(t *testing.T) {
 // refused without a fetch (SSRF guard).
 func TestSlackFetcherRefusesOffOrigin(t *testing.T) {
 	fetched := false
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fetched = true
 		w.Write([]byte("x"))
 	}))
@@ -62,12 +81,12 @@ func TestSlackFetcherRefusesOffOrigin(t *testing.T) {
 // the allowed host is refused (the CheckRedirect guard).
 func TestSlackFetcherRefusesOffOriginRedirect(t *testing.T) {
 	otherFetched := false
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		otherFetched = true
 		w.Write([]byte("x"))
 	}))
 	defer other.Close()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, other.URL, http.StatusFound)
 	}))
 	defer origin.Close()
@@ -76,8 +95,9 @@ func TestSlackFetcherRefusesOffOriginRedirect(t *testing.T) {
 	// The origin host is allowed; the redirect target is not.
 	ou, _ := url.Parse(origin.URL)
 	f.hostAllowed = func(host string) bool { return host == ou.Host }
-	if _, _, err := f.Fetch(context.Background(), origin.URL); err == nil {
-		t.Error("off-origin redirect was followed, want refused")
+	f.client.Transport = origin.Client().Transport
+	if _, _, err := f.Fetch(context.Background(), origin.URL); err == nil || !strings.Contains(err.Error(), "refusing redirect") {
+		t.Fatalf("Fetch = %v, want refusal at the redirect", err)
 	}
 	if otherFetched {
 		t.Error("redirect target was fetched, want refused")
@@ -89,7 +109,7 @@ func TestSlackFetcherRefusesOffOriginRedirect(t *testing.T) {
 // apron fetcher.
 func TestSlackFetcherRefusesDowngrade(t *testing.T) {
 	var calls int
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if calls == 1 {
 			http.Redirect(w, r, "http://files.slack.com/img.png", http.StatusFound)
@@ -100,10 +120,10 @@ func TestSlackFetcherRefusesDowngrade(t *testing.T) {
 	t.Cleanup(ts.Close)
 	f := newSlackFetcher("xoxb-test")
 	// The origin host is allowed; the redirect downgrades to http.
-	u, _ := url.Parse(ts.URL)
-	f.hostAllowed = func(host string) bool { return host == u.Host }
+	f.hostAllowed = func(string) bool { return true }
+	f.client.Transport = ts.Client().Transport
 	_, _, err := f.Fetch(context.Background(), ts.URL+"/start")
-	if err == nil || !strings.Contains(err.Error(), "https") {
+	if err == nil || !strings.Contains(err.Error(), "refusing redirect") {
 		t.Fatalf("err = %v, want an https refusal", err)
 	}
 }
