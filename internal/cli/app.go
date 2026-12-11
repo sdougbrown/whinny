@@ -336,3 +336,26 @@ func App(d Deps) *clicontract.App {
 	}
 	return self
 }
+
+func ValidateComposition(d Deps) error {
+	app := App(d)
+	err := clicontract.Validate(app)
+	if err == nil {
+		return nil
+	}
+	flags := app.CommonFlags
+	app.CommonFlags = nil
+	if baseErr := clicontract.Validate(app); baseErr != nil {
+		return baseErr
+	}
+	// Replay the merge in order to identify which provider introduced the error.
+	count := 0
+	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
+		count += len(d.Providers[name].OperatorFlags)
+		app.CommonFlags = flags[:count]
+		if flagErr := clicontract.Validate(app); flagErr != nil {
+			return fmt.Errorf("transport %q operator flags: %w", name, flagErr)
+		}
+	}
+	return err
+}

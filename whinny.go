@@ -61,9 +61,13 @@ func New(cfg Config) (*App, error) {
 	if env == nil {
 		env = os.Getenv
 	}
-	return &App{deps: cli.Deps{Name: cfg.Name, Version: cfg.Version, Env: env, Providers: providers, DefaultTransport: cfg.DefaultTransport,
+	deps := cli.Deps{Name: cfg.Name, Version: cfg.Version, Env: env, Providers: providers, DefaultTransport: cfg.DefaultTransport,
 		OpenStore: func() (*store.Store, error) { return cli.OpenStore(env) },
-	}}, nil
+	}
+	if err := cli.ValidateComposition(deps); err != nil {
+		return nil, err
+	}
+	return &App{deps: deps}, nil
 }
 
 // Run runs one invocation of the composed CLI.
