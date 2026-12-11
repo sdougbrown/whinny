@@ -90,7 +90,7 @@ The resident queue survives a restart, but Whinny does not retry a wake after re
 | --- | --- |
 | `exec` or `resume` | The wake envelope on the command's stdin, with a 30-second limit. Both have the same behavior; your command manages the session. The daemon parses `--exec-cmd` into a command and arguments, then runs it without a shell. |
 | `socket` | An HTTP POST to `--socket-url` with `{"text": "<envelope>", "agent": "<agent>"}`. |
-| `feed` | A JSON line on stdout with `text`, `from`, and an optional `image` object with `path` and `media`. |
+| `feed` | A JSON line on stdout with `text`, `from`, a `data` object for wake metadata, and an optional `image` object with `path` and `media`. |
 
 An envelope is a header followed by the message or expiry text. The daemon double-quotes header values that contain spaces or quotes and escapes characters within the quotes. For example:
 
@@ -104,6 +104,20 @@ Message and reaction headers set `trust` to `bot` for known bots, even if their 
 The raw `from` ID stays unchanged. The header includes `name` when Apron supplies a sender name or `peers` supplies one for that ID. For Slack, key `peers` by user ID or by `bot:<bot_id>` for bot-only posts. This requires no additional Slack scopes or lookups.
 
 Whinny filters out the daemon's own and known peer bot reactions before it checks the remaining senders. A reaction header names the first remaining sender, but Whinny cannot label the combined wake `owner` when the remaining reactions are from multiple users. The daemon generates watch expiry without a sender. The expiry feed record still uses `from` for the watch owner. Previously queued envelopes retain their original headers.
+
+Feed `text` still contains the complete envelope. Use `data` to read wake metadata without parsing the header. Records queued before this field was available omit `data`.
+
+| `data` key | When present | Value |
+| --- | --- | --- |
+| `kind` | All wakes | `mention`, `reply`, `watch`, `ambient`, `reaction`, or `watch-expired`. |
+| `room`, `message_id` | Message and reaction wakes | The room ID and triggering message ID. |
+| `from` | Message and reaction wakes | The sender's transport user ID. For reactions, this is the first remaining sender. |
+| `name` | When the sender's name is known | The readable name from the header. |
+| `trust` | Message and reaction wakes | `owner`, `other`, or `bot`, as in the header. |
+| `watch_id`, `watch_note` | Watch expiry or any wake with a watch hit | The ID and note in the header (`id` and `note`). When multiple watches match, only the primary hit appears. |
+| `reactions` | Reaction wakes | An array of `{"from": "<user_id>", "emojis": ["<emoji>"]}` objects, one per remaining reaction set. |
+
+String values in `data` use JSON escaping, not header quoting. Watch expiry has no `data.from`, `data.name`, or `data.trust`.
 
 When a feed wake has an image and the download succeeds, `image.path` points to a temporary file, not a remote URL. The daemon limits downloads and can evict old files; the paths do not survive a daemon restart. Apron image fetches are same-origin; Slack fetches use the bot token and are restricted to `slack.com` hosts.
 

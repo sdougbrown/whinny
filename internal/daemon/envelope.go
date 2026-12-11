@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/whinny/internal/transport"
-	"github.com/sdougbrown/whinny/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // Envelope is one wake delivery. Text is the envelope document the
@@ -18,6 +18,39 @@ type Envelope struct {
 	Text     string
 	From     string
 	ImageURL string
+	Data     map[string]any `json:"data,omitempty"`
+}
+
+type envelopeHeader struct {
+	text strings.Builder
+	data map[string]any
+}
+
+func newEnvelopeHeader(kind string) *envelopeHeader {
+	h := &envelopeHeader{data: map[string]any{"kind": kind}}
+	h.text.WriteString("[wake kind=")
+	h.text.WriteString(kind)
+	return h
+}
+
+func (h *envelopeHeader) field(key, value string) {
+	h.data[key] = value
+	switch key {
+	case "watch_id":
+		key = "id"
+	case "watch_note":
+		key = "note"
+	}
+	h.text.WriteByte(' ')
+	h.text.WriteString(key)
+	h.text.WriteByte('=')
+	h.text.WriteString(quoteHeader(value))
+}
+
+func (h *envelopeHeader) envelope(text, from string) Envelope {
+	h.text.WriteString("]\n")
+	h.text.WriteString(text)
+	return Envelope{Text: h.text.String(), From: from, Data: h.data}
 }
 
 // BuildEnvelope builds the wake envelope for a fired decision, per the design
@@ -29,25 +62,16 @@ type Envelope struct {
 // A watch wake carries the primary hit's id and note on the header line;
 // watch-expired envelopes are built by ExpiryEnvelope instead.
 func BuildEnvelope(d wake.Decision, msg wake.Msg) Envelope {
-	var b strings.Builder
-	b.WriteString("[wake kind=")
-	b.WriteString(string(d.Kind))
+	h := newEnvelopeHeader(string(d.Kind))
 	if len(d.Watches) > 0 {
 		hit := d.Watches[0]
-		b.WriteString(" id=")
-		b.WriteString(quoteHeader(hit.ID))
-		b.WriteString(" note=")
-		b.WriteString(quoteHeader(hit.Note))
+		h.field("watch_id", hit.ID)
+		h.field("watch_note", hit.Note)
 	}
-	b.WriteString(" room=")
-	b.WriteString(quoteHeader(msg.RoomID))
-	b.WriteString(" from=")
-	b.WriteString(quoteHeader(msg.From.UserID))
-	b.WriteString(" message_id=")
-	b.WriteString(quoteHeader(msg.MessageID))
-	b.WriteString("]\n")
-	b.WriteString(msg.Text)
-	return Envelope{Text: b.String(), From: msg.From.UserID}
+	h.field("room", msg.RoomID)
+	h.field("from", msg.From.UserID)
+	h.field("message_id", msg.MessageID)
+	return h.envelope(msg.Text, msg.From.UserID)
 }
 
 // ReactionEnvelope builds the wake envelope for a reaction-set push on
@@ -55,29 +79,28 @@ func BuildEnvelope(d wake.Decision, msg wake.Msg) Envelope {
 // and the reacting author, and the body is the reaction set's emoji —
 // one author per line when several sets arrived.
 func ReactionEnvelope(rec transport.ReactionsRecord) Envelope {
+	from := rec.Reactions[0].From.UserID
+	h := newEnvelopeHeader("reaction")
+	h.field("room", rec.RoomID)
+	h.field("from", from)
+	h.field("message_id", rec.MessageID)
+	reactions := make([]map[string]any, 0, len(rec.Reactions))
 	var b strings.Builder
-	b.WriteString("[wake kind=reaction room=")
-	b.WriteString(quoteHeader(rec.RoomID))
-	b.WriteString(" from=")
-	b.WriteString(quoteHeader(rec.Reactions[0].From.UserID))
-	b.WriteString(" message_id=")
-	b.WriteString(quoteHeader(rec.MessageID))
-	b.WriteString("]\n")
 	for i, set := range rec.Reactions {
+		from := set.From.UserID
+		emojis := append([]string{}, set.Emojis...)
+		reactions = append(reactions, map[string]any{"from": from, "emojis": emojis})
 		if i > 0 {
 			b.WriteByte('\n')
 		}
-		b.WriteString(strings.Join(set.Emojis, " "))
-		if set.From.UserID != "" {
+		b.WriteString(strings.Join(emojis, " "))
+		if from != "" {
 			b.WriteString(" from ")
-			b.WriteString(set.From.UserID)
+			b.WriteString(from)
 		}
 	}
-	from := ""
-	if len(rec.Reactions) > 0 {
-		from = rec.Reactions[0].From.UserID
-	}
-	return Envelope{Text: b.String(), From: from}
+	h.data["reactions"] = reactions
+	return h.envelope(b.String(), from)
 }
 
 func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool) Envelope {
@@ -92,14 +115,14 @@ func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool) Envel
 	} else if from.UserID != "" && c.Owner != "" && from.UserID == c.Owner {
 		trust = "owner"
 	}
-	fields := ""
-	if name != "" {
-		fields += " name=" + quoteHeader(name)
-	}
-	fields += " trust=" + trust
 	i := strings.IndexByte(env.Text, '\n')
 	if i > 0 && env.Text[i-1] == ']' {
-		env.Text = env.Text[:i-1] + fields + env.Text[i-1:]
+		h := envelopeHeader{data: env.Data}
+		if name != "" {
+			h.field("name", name)
+		}
+		h.field("trust", trust)
+		env.Text = env.Text[:i-1] + h.text.String() + env.Text[i-1:]
 	}
 	return env
 }
@@ -119,13 +142,10 @@ func (c Config) reactionEnvelope(rec transport.ReactionsRecord) Envelope {
 // without matching: the header carries the expired watch's id and note,
 // and the text is fixed.
 func ExpiryEnvelope(w watch.Watch) Envelope {
-	var b strings.Builder
-	b.WriteString("[wake kind=watch-expired id=")
-	b.WriteString(quoteHeader(w.ID))
-	b.WriteString(" note=")
-	b.WriteString(quoteHeader(w.Note))
-	b.WriteString("]\nno match within ttl")
-	return Envelope{Text: b.String(), From: w.Owner}
+	h := newEnvelopeHeader("watch-expired")
+	h.field("watch_id", w.ID)
+	h.field("watch_note", w.Note)
+	return h.envelope("no match within ttl", w.Owner)
 }
 
 // quoteHeader renders one header value. Values made only of header-safe
