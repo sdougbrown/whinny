@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sdougbrown/whinny/internal/providerimage"
 )
 
 func TestExecDelivererReceivesStdin(t *testing.T) {
@@ -112,7 +114,7 @@ func TestFeedDelivererFetchesImage(t *testing.T) {
 }
 
 func TestFeedDelivererImageTooLarge(t *testing.T) {
-	big := bytes.Repeat([]byte{0xff, 0xd8, 0xff}, MaxImageBytes/3+10)
+	big := bytes.Repeat([]byte{0xff, 0xd8, 0xff}, providerimage.MaxImageBytes/3+10)
 	imgSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write(big)
 	}))

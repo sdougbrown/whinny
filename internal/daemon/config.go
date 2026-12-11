@@ -126,7 +126,6 @@ const (
 	SocketTimeout       = 10 * time.Second
 	ClassifierTimeout   = 10 * time.Second
 	HistoryLookupLimit  = 50
-	MaxImageBytes       = 20 << 20 // 20 MiB, the server upload cap
 )
 
 // WithDefaults fills unset fields: Agent "resident", Mode "resident",
