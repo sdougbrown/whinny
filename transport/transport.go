@@ -1,0 +1,42 @@
+// Package transport defines the chat operations and events used by Whinny.
+package transport
+
+import t "github.com/sdougbrown/whinny/internal/transport"
+
+const (
+	KindMessage  = t.KindMessage
+	KindReaction = t.KindReaction
+)
+
+type (
+	Transport          = t.Transport
+	Provider           = t.Provider
+	Open               = t.Open
+	Inputs             = t.Inputs
+	Settings           = t.Settings
+	InputError         = t.InputError
+	Rooms              = t.Rooms
+	Link               = t.Link
+	LinkEvent          = t.LinkEvent
+	RoomRef            = t.RoomRef
+	ImageFetcher       = t.ImageFetcher
+	Joiner             = t.Joiner
+	ThreadCreator      = t.ThreadCreator
+	Reactions          = t.Reactions
+	Room               = t.Room
+	Body               = t.Body
+	From               = t.From
+	ReplyTo            = t.ReplyTo
+	Message            = t.Message
+	LogID              = t.LogID
+	HistoryParams      = t.HistoryParams
+	HistoryResult      = t.HistoryResult
+	RoomListParams     = t.RoomListParams
+	RoomListResult     = t.RoomListResult
+	PostParams         = t.PostParams
+	PostResult         = t.PostResult
+	CreateThreadParams = t.CreateThreadParams
+	ReactionSet        = t.ReactionSet
+	ReactionsRecord    = t.ReactionsRecord
+	EmojiEntry         = t.EmojiEntry
+)

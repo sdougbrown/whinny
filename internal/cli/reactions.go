@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"sort"
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/guard"
 	"github.com/sdougbrown/whinny/internal/transport"
 )
 
@@ -43,76 +41,53 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 	if owned {
 		defer st.Close()
 	}
-	bucket, denial, err := d.guard(ctx, st)
-	if err != nil {
-		return nil, err
-	}
-	if bucket == nil {
-		if denial.Kind == guard.KindRefusedRateLimit {
-			if reason, tripped := d.tripOnFailure(ctx, st); tripped {
-				return nil, OperationalErrorf("%s: %s", guard.KindRefusedBreaker, guard.BreakerRefusalText(reason))
+	var room transport.Room
+	err = d.send(ctx, st, func() (error, bool) {
+		client, owned, err := d.connect(ctx, inv)
+		if err != nil {
+			if usage := transportUsageError(err, ""); usage != nil {
+				return usage, true
 			}
+			return err, false
 		}
-		return nil, OperationalErrorf("%s: %s", denial.Kind, denial.Text)
-	}
-	// failSend mirrors post: a send that did not complete after the
-	// guard allowed it refunds the token and counts toward the breaker.
-	failSend := func(err error) (any, error) {
-		bucket.Refund()
-		if reason, tripped := d.tripOnFailure(ctx, st); tripped {
-			return nil, OperationalErrorf("%s: %s", guard.KindRefusedBreaker, guard.BreakerRefusalText(reason))
+		if owned {
+			defer client.Close()
 		}
+		rooms, err := client.RoomList(ctx, transport.RoomListParams{})
+		if err != nil {
+			return OperationalErrorf("room list: %v", err), false
+		}
+		room, err = ResolveRoom(rooms.Joined, rooms.NotJoined, inv.Flags["room"])
+		if err != nil {
+			// A room-resolution failure is a caller mistake, not a bad
+			// send outcome: refund without counting toward the breaker.
+			return err, true
+		}
+		reactor, ok := client.(transport.Reactions)
+		if !ok || !supportsReactions(client) {
+			// A server without the capability would refuse every request
+			// server-side, and each refusal would count toward the shared
+			// breaker, blocking posts too. Refuse here as a usage error.
+			return UsageErrorf("reactions: this server does not offer the reactions capability (see `whinny reactions --list`)"), true
+		}
+		if err := reactor.SetReactions(ctx, messageID, emojis); err != nil {
+			// A caller mistake is a usage error that refunds without
+			// counting toward the breaker: a transport refusal (slack), or
+			// the server's invalid_params — the react request names what
+			// the caller got wrong, such as `Unknown message "m9"` for an
+			// id from another room (§4.7 resolves through the caller's
+			// visible messages).
+			if usage := transportUsageError(err, "reactions: "); usage != nil {
+				return usage, true
+			}
+			return OperationalErrorf("reactions: %v", err), false
+		}
+		return nil, false
+	})
+	if err != nil {
 		return nil, err
 	}
-	client, owned, err := d.connect(ctx, inv)
-	if err != nil {
-		if usage := transportUsageError(err, ""); usage != nil {
-			bucket.Refund()
-			return nil, usage
-		}
-		return failSend(err)
-	}
-	if owned {
-		defer client.Close()
-	}
-	rooms, err := client.RoomList(ctx, transport.RoomListParams{})
-	if err != nil {
-		return failSend(OperationalErrorf("room list: %v", err))
-	}
-	room, err := ResolveRoom(rooms.Joined, rooms.NotJoined, inv.Flags["room"])
-	if err != nil {
-		// A room-resolution failure is a caller mistake, not a bad
-		// send outcome: refund without counting toward the breaker.
-		bucket.Refund()
-		return nil, err
-	}
-	if !client.HasCapability("reactions") {
-		// A server without the capability would refuse every request
-		// server-side, and each refusal would count toward the shared
-		// breaker, blocking posts too. Refuse here as a usage error.
-		bucket.Refund()
-		return nil, UsageErrorf("reactions: this server does not offer the reactions capability (see `whinny reactions --list`)")
-	}
-	if err := client.SetReactions(ctx, messageID, emojis); err != nil {
-		// A caller mistake is a usage error that refunds without
-		// counting toward the breaker: a transport refusal (slack), or
-		// the server's invalid_params — the react request names what
-		// the caller got wrong, such as `Unknown message "m9"` for an
-		// id from another room (§4.7 resolves through the caller's
-		// visible messages).
-		if usage := transportUsageError(err, "reactions: "); usage != nil {
-			bucket.Refund()
-			return nil, usage
-		}
-		return failSend(OperationalErrorf("reactions: %v", err))
-	}
-	// The send is confirmed: reset the consecutive failure counter (the
-	// latch is sticky; clearing is manual). A reset failure is logged,
-	// not returned: the reaction succeeded, and a non-zero exit would
-	// send the agent to retry a completed send.
-	if err := st.ResetPostFailures(ctx); err != nil {
-		log.Printf("whinny: post-failure reset: %v", err)
-	}
+
 	if inv.Bools["json"] {
 		return map[string]any{"message_id": messageID, "room_id": room.ID, "cleared": len(emojis) == 0}, nil
 	}
@@ -133,10 +108,15 @@ func (d Deps) reactionsList(ctx context.Context, inv clicontract.Invocation) (an
 	if owned {
 		defer client.Close()
 	}
-	reactions := client.HasCapability("reactions")
-	emoji, err := client.EmojiCatalog(ctx)
-	if err != nil {
-		return nil, OperationalErrorf("emoji catalog: %v", err)
+	reactions := supportsReactions(client)
+	var emoji map[string]transport.EmojiEntry
+	if catalog, ok := client.(interface {
+		EmojiCatalog(context.Context) (map[string]transport.EmojiEntry, error)
+	}); ok {
+		emoji, err = catalog.EmojiCatalog(ctx)
+		if err != nil {
+			return nil, OperationalErrorf("emoji catalog: %v", err)
+		}
 	}
 	if inv.Bools["json"] {
 		return map[string]any{"reactions": reactions, "emoji": emoji}, nil
@@ -161,4 +141,14 @@ func (d Deps) reactionsList(ctx context.Context, inv clicontract.Invocation) (an
 		b.WriteString(fmt.Sprintf("custom emoji: %s", strings.Join(names, " ")))
 	}
 	return strings.TrimSuffix(b.String(), "\n"), nil
+}
+
+func supportsReactions(client RoomClient) bool {
+	if _, ok := client.(transport.Reactions); !ok {
+		return false
+	}
+	if caps, ok := client.(interface{ HasCapability(string) bool }); ok {
+		return caps.HasCapability("reactions")
+	}
+	return true
 }

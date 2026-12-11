@@ -3,16 +3,16 @@ package cli
 import (
 	"context"
 	"io"
-	"strconv"
 	"time"
 
 	"github.com/sdougbrown/cli-contract"
+	"github.com/sdougbrown/whinny/internal/store"
 )
 
 // MetaQuietUntil is the store meta key for the send-path quiet gate:
 // a unix-seconds timestamp after which posts are allowed again. An
 // empty value (or an unset key) means not quiet.
-const MetaQuietUntil = "quiet_until"
+const MetaQuietUntil = store.MetaQuietUntil
 
 // QuietUntilIndefinite is the quiet_until value for an indefinite
 // quiet (--for 0): far enough in the future (year 2286) to read as
@@ -50,7 +50,7 @@ func QuietHandler(d Deps) clicontract.HandleFunc {
 		} else {
 			until = now.Add(forDur).Unix()
 		}
-		if err := st.SetMeta(ctx, MetaQuietUntil, strconv.FormatInt(until, 10)); err != nil {
+		if err := st.SetQuietUntil(ctx, until); err != nil {
 			return nil, OperationalErrorf("quiet: %v", err)
 		}
 		if indefinite {
@@ -70,7 +70,7 @@ func ResumeHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer st.Close()
 		}
-		if err := st.SetMeta(ctx, MetaQuietUntil, ""); err != nil {
+		if err := st.SetQuietUntil(ctx, 0); err != nil {
 			return nil, OperationalErrorf("resume: %v", err)
 		}
 		return "resumed: the quiet gate is cleared", nil

@@ -4,7 +4,33 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strconv"
 )
+
+// MetaQuietUntil is the quiet gate's unix-seconds timestamp key.
+const MetaQuietUntil = "quiet_until"
+
+// QuietUntil returns the quiet gate timestamp, or zero when unset.
+func (s *Store) QuietUntil(ctx context.Context) (int64, error) {
+	value, err := s.GetMeta(ctx, MetaQuietUntil)
+	if err != nil || value == "" {
+		return 0, err
+	}
+	until, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("quiet_until: %w", err)
+	}
+	return until, nil
+}
+
+// SetQuietUntil sets the quiet gate timestamp; zero clears it.
+func (s *Store) SetQuietUntil(ctx context.Context, until int64) error {
+	if until == 0 {
+		return s.SetMeta(ctx, MetaQuietUntil, "")
+	}
+	return s.SetMeta(ctx, MetaQuietUntil, strconv.FormatInt(until, 10))
+}
 
 // SetMeta upserts the value for key.
 func (s *Store) SetMeta(ctx context.Context, key, value string) error {

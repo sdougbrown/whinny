@@ -21,6 +21,9 @@ jobs:
         run: go vet ./...
       - name: Test with race detector
         run: go test -race ./...
+      - name: Test the external embedding module
+        working-directory: e2e/embedding
+        run: go test -race ./...
       - name: Build release archives without publishing
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:

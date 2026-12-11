@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/sdougbrown/whinny/internal/transport"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 func TestSenderMetadata(t *testing.T) {

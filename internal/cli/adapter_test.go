@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/cli"
 )
 
 func TestAdapterExitCode(t *testing.T) {
@@ -22,10 +21,10 @@ func TestAdapterExitCode(t *testing.T) {
 	}{
 		{"success", nil, 0},
 		{"parse usage error", &clicontract.UsageError{Message: "bad flag"}, 2},
-		{"cli usage error", &cli.Error{Class: cli.ClassUsage, Message: "no token"}, 2},
-		{"room error", &cli.RoomError{Kind: cli.RoomNoMatch, Query: "x"}, 2},
+		{"cli usage error", &Error{Class: ClassUsage, Message: "no token"}, 2},
+		{"room error", &RoomError{Kind: RoomNoMatch, Query: "x"}, 2},
 		{"operational error", errors.New("connect: refused"), 1},
-		{"cli operational error", &cli.Error{Class: cli.ClassOperational, Message: "server said no"}, 1},
+		{"cli operational error", &Error{Class: ClassOperational, Message: "server said no"}, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -60,7 +59,7 @@ func TestAdapterWrite(t *testing.T) {
 
 func TestAdapterErrorResult(t *testing.T) {
 	a := adapter{}
-	res := a.ErrorResult("post", &cli.Error{Class: cli.ClassUsage, Message: "no token"})
+	res := a.ErrorResult("post", &Error{Class: ClassUsage, Message: "no token"})
 	m, ok := res.(map[string]any)
 	if !ok {
 		t.Fatalf("ErrorResult = %T, want a map", res)
@@ -84,7 +83,7 @@ func TestAdapterErrorResult(t *testing.T) {
 
 func TestAdapterErrorResultRoomError(t *testing.T) {
 	a := adapter{}
-	res := a.ErrorResult("post", &cli.RoomError{Kind: cli.RoomNoMatch, Query: "x"})
+	res := a.ErrorResult("post", &RoomError{Kind: RoomNoMatch, Query: "x"})
 	m := res.(map[string]any)
 	if m["error"].(map[string]any)["code"] != "usage" {
 		t.Fatalf("code = %v, want usage for a room error", m["error"])

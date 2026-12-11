@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sdougbrown/whinny/internal/apronlink"
 	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/store"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 func TestApronEventMessageMapping(t *testing.T) {
@@ -29,7 +30,7 @@ func TestApronEventMessageMapping(t *testing.T) {
 		},
 		ReplyTo: &apronws.ReplyTo{MessageID: "m0"},
 	}}
-	ev, ok := apronEvent(rec)
+	ev, ok := apronlink.Event(rec)
 	if !ok {
 		t.Fatal("apronEvent dropped a message record")
 	}
@@ -54,7 +55,7 @@ func TestApronEventImageURL(t *testing.T) {
 			Embeds: json.RawMessage(`[{"kind":"file","title":"notes"},{"kind":"image","url":"https://x/i.png"}]`),
 		},
 	}}
-	ev, ok := apronEvent(rec)
+	ev, ok := apronlink.Event(rec)
 	if !ok {
 		t.Fatal("apronEvent dropped a message record")
 	}
@@ -67,33 +68,26 @@ func TestApronEventImageURL(t *testing.T) {
 }
 
 func TestApronEventSkipsNonMessages(t *testing.T) {
-	if _, ok := apronEvent(apronws.Record{Kind: apronws.KindRoomUpdate}); ok {
+	if _, ok := apronlink.Event(apronws.Record{Kind: apronws.KindRoomUpdate}); ok {
 		t.Error("room update kept")
 	}
-	if _, ok := apronEvent(apronws.Record{Kind: apronws.KindActivity}); ok {
+	if _, ok := apronlink.Event(apronws.Record{Kind: apronws.KindActivity}); ok {
 		t.Error("activity kept")
 	}
 	tomb := apronws.Record{Kind: apronws.KindMessage, Message: &apronws.Message{
 		MessageID: "m1", LogID: 990001, RoomID: "r1", Deleted: true,
 	}}
-	if _, ok := apronEvent(tomb); ok {
+	if _, ok := apronlink.Event(tomb); ok {
 		t.Error("delete tombstone kept")
 	}
 }
 
-// fakeLink is an in-memory Link for daemon tests: events are pushed
-// into a channel, history is a canned per-room list, and posts are
-// recorded.
+// fakeLink provides a channel for live events and a canned history for replay.
 type fakeLink struct {
 	events  chan LinkEvent
 	mu      sync.Mutex
 	history []LinkEvent
 	rooms   []RoomRef
-	posted  []postCall
-}
-
-type postCall struct {
-	roomID, text, replyTo string
 }
 
 func newFakeLink() *fakeLink {
@@ -102,12 +96,7 @@ func newFakeLink() *fakeLink {
 
 func (f *fakeLink) Events(_ context.Context) (<-chan LinkEvent, error) { return f.events, nil }
 
-func (f *fakeLink) Post(_ context.Context, roomID, text, replyTo string) (string, error) {
-	f.posted = append(f.posted, postCall{roomID: roomID, text: text, replyTo: replyTo})
-	return "posted-1", nil
-}
-
-func (f *fakeLink) History(_ context.Context, roomID string, after int64, _ int) ([]LinkEvent, error) {
+func (f *fakeLink) Replay(_ context.Context, roomID string, after int64, _ int) ([]LinkEvent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []LinkEvent
@@ -327,7 +316,6 @@ func TestSlackTransportForcesAmbientOff(t *testing.T) {
 	cfg.Transport = TransportSlack
 	// The injected link bypasses the Slack connection, but the config
 	// must still pass backend validation.
-	cfg.BotToken, cfg.AppToken = "xoxb-test", "xapp-test"
 	cfg.Ambient = AmbientConfig{Endpoint: classifier.URL, MinSpacing: time.Minute, MaxPerHour: 2}
 	link, h := startLinkHarness(t, cfg, nil)
 	link.mu.Lock()

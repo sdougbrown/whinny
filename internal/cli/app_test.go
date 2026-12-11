@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/sdougbrown/cli-contract"
+	"github.com/sdougbrown/whinny/internal/transport"
+	"github.com/sdougbrown/whinny/transport/slack"
 )
 
 func TestAppValidates(t *testing.T) {
@@ -52,6 +54,30 @@ func TestSchemaDocument(t *testing.T) {
 		if _, ok := subs[name]; !ok {
 			t.Fatalf("watch subcommands missing %q", name)
 		}
+	}
+}
+
+func TestCustomIdentityManifest(t *testing.T) {
+	app := App(Deps{Name: "pony", Version: "1.2.3"})
+	var out, stderr bytes.Buffer
+	if code := Run(app, []string{"manifest"}, &out, &stderr); code != 0 {
+		t.Fatalf("manifest exit = %d, stderr = %s", code, &stderr)
+	}
+	var manifest struct {
+		Tools map[string]struct {
+			Command []string `json:"command"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	tool, ok := manifest.Tools["pony-version"]
+	if !ok || len(tool.Command) == 0 || tool.Command[0] != "pony" {
+		t.Fatalf("custom tool = %+v, present = %v", tool, ok)
+	}
+	out.Reset()
+	if code := Run(app, []string{"version"}, &out, &stderr); code != 0 || out.String() != "pony 1.2.3\n" {
+		t.Fatalf("version exit = %d, output = %q, stderr = %s", code, out.String(), &stderr)
 	}
 }
 
@@ -133,7 +159,7 @@ func TestSharedManifestBindsWatchCallback(t *testing.T) {
 // envDeps builds Deps over a fixed environment (no apron or slack
 // credentials unless the map names them).
 func envDeps(vals map[string]string) Deps {
-	return Deps{Env: func(k string) string { return vals[k] }}
+	return Deps{Env: func(k string) string { return vals[k] }, Providers: map[string]transport.Provider{"slack": slack.New()}}
 }
 
 // TestConnectSlackMissingToken: the slack transport without a bot token
@@ -162,9 +188,6 @@ func TestConnectSlackWithoutApronCreds(t *testing.T) {
 	}
 	if c == nil || !owned {
 		t.Fatalf("connect = (%v, %v), want an owned client", c, owned)
-	}
-	if _, ok := c.(*SlackClient); !ok {
-		t.Fatalf("client = %T, want *SlackClient", c)
 	}
 	c.Close()
 }

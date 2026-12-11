@@ -36,7 +36,7 @@ func writeManifest(w io.Writer, app *clicontract.App, shared bool) error {
 			projection.Commands = append(projection.Commands, &watch)
 		}
 	}
-	data, err := registry.Manifest(&projection, registry.Options{Binary: Name})
+	data, err := registry.Manifest(&projection, registry.Options{Binary: app.Name})
 	if err != nil {
 		return err
 	}

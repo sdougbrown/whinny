@@ -14,8 +14,8 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/daemon"
-	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // Name is the CLI name.
@@ -26,11 +26,14 @@ var Version = "devel"
 
 // Deps carries the runtime dependencies the handlers use.
 type Deps struct {
+	// Name and Version override the built-in CLI identity when non-empty.
+	Name             string
+	Version          string
+	Providers        map[string]transport.Provider
+	DefaultTransport string
 	// Client is a pre-connected room client (tests); when nil, the
-	// handler connects through Connect.
+	// handler opens the selected provider.
 	Client RoomClient
-	// Connect dials apron; production only.
-	Connect func(ctx context.Context, cfg Config) (RoomClient, error)
 	// Store is a pre-opened state store (tests); when nil, the handler
 	// opens one through OpenStore.
 	Store     *store.Store
@@ -69,29 +72,50 @@ func (d Deps) connect(ctx context.Context, inv clicontract.Invocation) (RoomClie
 	if d.Client != nil {
 		return d.Client, false, nil
 	}
-	switch d.env()("WHINNY_TRANSPORT") {
-	case "", string(daemon.TransportApron):
-		cfg, err := ResolveConfig(inv.Flags["url"], inv.Flags["token"], d.env())
-		if err != nil {
-			return nil, false, err
-		}
-		if d.Connect == nil {
-			return nil, false, OperationalErrorf("no apron connection available")
-		}
-		c, err := d.Connect(ctx, cfg)
-		if err != nil {
-			return nil, false, OperationalErrorf("connect to %s: %v", cfg.URL, err)
-		}
-		return c, true, nil
-	case string(daemon.TransportSlack):
-		token := d.env()("SLACK_BOT_TOKEN")
-		if token == "" {
-			return nil, false, UsageErrorf("slack transport: set SLACK_BOT_TOKEN")
-		}
-		return NewSlackClient(slack.NewClient(token)), true, nil
-	default:
-		return nil, false, UsageErrorf("unknown WHINNY_TRANSPORT %q (want %s or %s)", d.env()("WHINNY_TRANSPORT"), daemon.TransportApron, daemon.TransportSlack)
+	provider, name, err := d.selectTransport(d.env()("WHINNY_TRANSPORT"))
+	if err != nil {
+		return nil, false, err
 	}
+	settings, err := d.transportSettings(provider, inv, false)
+	if err != nil {
+		return nil, false, err
+	}
+	client, err := provider.Open(ctx, settings)
+	if err != nil {
+		if usage := transportUsageError(err, ""); usage != nil {
+			return nil, false, usage
+		}
+		endpoint := settings.URL
+		if endpoint == "" {
+			endpoint = name
+		}
+		return nil, false, OperationalErrorf("connect to %s: %v", endpoint, err)
+	}
+	return client, true, nil
+}
+
+func (d Deps) selectTransport(name string) (transport.Provider, string, error) {
+	if name == "" {
+		name = d.DefaultTransport
+	}
+	p, ok := d.Providers[name]
+	if !ok || p.Open == nil {
+		return transport.Provider{}, name, UsageErrorf("transport %q is not linked into this binary", name)
+	}
+	return p, name, nil
+}
+
+func (d Deps) transportSettings(p transport.Provider, inv clicontract.Invocation, listen bool) (transport.Settings, error) {
+	var out transport.Settings
+	if p.Resolve != nil {
+		var err error
+		out, err = p.Resolve(transport.Inputs{Env: d.env(), Flag: func(key string) string { return inv.Flags[key] }, Listen: listen})
+		if err != nil {
+			return transport.Settings{}, UsageErrorf("%s", err)
+		}
+	}
+	out.Listen = listen
+	return out, nil
 }
 
 // storeOwned returns the state store the handler uses and whether the
@@ -110,20 +134,30 @@ func (d Deps) storeOwned() (*store.Store, bool, error) {
 	return st, true, nil
 }
 
+func (d Deps) version() string {
+	if d.Version == "" {
+		return Version
+	}
+	return d.Version
+}
+
 // App builds the declared whinny CLI.
 func App(d Deps) *clicontract.App {
+	if d.Name == "" {
+		d.Name = Name
+	}
 	var self *clicontract.App
 	self = &clicontract.App{
-		Name:        Name,
-		Version:     Version,
+		Name:        d.Name,
+		Version:     d.version(),
 		RootShort:   "connect agents to chat rooms",
-		ErrorPrefix: Name,
+		ErrorPrefix: d.Name,
 		// The daemon command installs its own SIGINT/SIGTERM wiring so it
 		// can exit 0 on shutdown; the library stays out of the way for
 		// every command.
 		HandlerOwnedSignals: true,
 		CommonFlags: []clicontract.Flag{
-			{Name: "url", Kind: clicontract.String, Usage: "apron endpoint (default $WHINNY_URL, $APRON_URL, " + DefaultURL + ")"},
+			{Name: "url", Kind: clicontract.String, Usage: "apron endpoint (default $WHINNY_URL, $APRON_URL, " + transport.DefaultApronURL + ")"},
 			{Name: "token", Kind: clicontract.String, Usage: "apron auth token (default $WHINNY_TOKEN, $APRON_TOKEN)"},
 		},
 		Commands: []*clicontract.Command{

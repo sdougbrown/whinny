@@ -90,12 +90,23 @@ type Clock interface {
 	Now() time.Time
 }
 
+// Watch and WatchKind describe conditions evaluated by the wake policy.
+type Watch = watch.Watch
+type WatchKind = watch.Kind
+
+const (
+	WatchKindEdge         = watch.KindEdge
+	WatchKindPattern      = watch.KindPattern
+	WatchKindThread       = watch.KindThread
+	WatchKindSubscription = watch.KindSubscription
+)
+
 // In carries everything Evaluate needs.
 type In struct {
 	Msg        Msg
 	Self       Self
 	Peers      Peers
-	Watches    []watch.Watch
+	Watches    []Watch
 	History    HistoryLookup
 	Classifier Classifier
 	Gate       *AmbientGate

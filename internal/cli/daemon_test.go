@@ -19,11 +19,27 @@ import (
 	"github.com/sdougbrown/whinny/internal/daemon"
 	"github.com/sdougbrown/whinny/internal/mcpevents"
 	"github.com/sdougbrown/whinny/internal/store"
-	"github.com/sdougbrown/whinny/internal/wake"
+	"github.com/sdougbrown/whinny/internal/transport"
+	"github.com/sdougbrown/whinny/transport/apron"
+	"github.com/sdougbrown/whinny/transport/slack"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 func testInvocation(flags map[string]string) clicontract.Invocation {
 	return clicontract.Invocation{Command: "daemon", Flags: flags}
+}
+
+func ResolveDaemonConfig(inv clicontract.Invocation, env func(string) string) (daemon.Config, error) {
+	d := Deps{Env: env, DefaultTransport: "apron", Providers: map[string]transport.Provider{"apron": apron.New(), "slack": slack.New()}}
+	return resolveDaemonConfig(inv, env, func(cfg *daemon.Config) error {
+		p, name, err := d.selectTransport(cfg.Transport)
+		if err != nil {
+			return err
+		}
+		cfg.Transport = name
+		_, err = d.transportSettings(p, inv, true)
+		return err
+	})
 }
 
 func TestResolveDaemonConfig(t *testing.T) {
@@ -67,9 +83,6 @@ func TestResolveDaemonConfig(t *testing.T) {
 		if cfg.Ambient.Endpoint != "http://classify.test" || cfg.Ambient.Threshold != 0.7 ||
 			cfg.Ambient.MinSpacing != 5*60*1e9 || cfg.Ambient.MaxPerHour != 3 {
 			t.Errorf("ambient = %+v", cfg.Ambient)
-		}
-		if cfg.URL != "ws://apron.test/ws" || cfg.Token != "tok" {
-			t.Errorf("endpoint = %s token = %q", cfg.URL, cfg.Token)
 		}
 		if cfg.DBPath == "" {
 			t.Error("DBPath not resolved")
@@ -185,12 +198,6 @@ func TestResolveDaemonConfig(t *testing.T) {
 		}
 		if cfg.Transport != daemon.TransportSlack {
 			t.Errorf("transport = %q, want slack", cfg.Transport)
-		}
-		if cfg.BotToken != "xoxb-1" || cfg.AppToken != "xapp-1" {
-			t.Errorf("tokens = %q/%q", cfg.BotToken, cfg.AppToken)
-		}
-		if cfg.URL != "" || cfg.Token != "" {
-			t.Errorf("apron endpoint = %s/%q, want empty for slack", cfg.URL, cfg.Token)
 		}
 	})
 
@@ -342,7 +349,7 @@ func TestDaemonHandlerWiring(t *testing.T) {
 	var gotDeps daemon.Deps
 	ran := false
 	d := Deps{
-		Store: st,
+		Store: st, DefaultTransport: "apron", Providers: map[string]transport.Provider{"apron": apron.New()},
 		Env: func(k string) string {
 			if k == "WHINNY_TOKEN" {
 				return "tok"
@@ -357,7 +364,7 @@ func TestDaemonHandlerWiring(t *testing.T) {
 	}
 	handler := DaemonHandler(d)
 	var out bytes.Buffer
-	inv := testInvocation(map[string]string{"config": cfgPath, "mode": "shared", "deliver": "feed"})
+	inv := testInvocation(map[string]string{"config": cfgPath, "mode": "shared", "deliver": "feed", "url": "ws://flag.example/ws", "token": "flag-token"})
 	if err := handler(context.Background(), inv, &out); err != nil {
 		t.Fatalf("daemon handler: %v", err)
 	}
@@ -370,16 +377,25 @@ func TestDaemonHandlerWiring(t *testing.T) {
 	if gotDeps.Store != st {
 		t.Errorf("deps store not wired")
 	}
+	if gotDeps.Settings.URL != "ws://flag.example/ws" || gotDeps.Settings.Token != "flag-token" || !gotDeps.Settings.Listen {
+		t.Errorf("settings = %+v", gotDeps.Settings)
+	}
 	if gotDeps.Deliver == nil {
 		t.Error("deps deliverer not wired")
 	}
 }
 
 func TestDaemonMCPEventsEndpoint(t *testing.T) {
-	const buildVersion = "1.2.3-test"
+	const stockVersion = "1.2.3-test"
 	previousVersion := Version
 	t.Cleanup(func() { Version = previousVersion })
-	Version = buildVersion
+	Version = stockVersion
+	t.Run("stock version", func(t *testing.T) { testDaemonMCPEventsEndpoint(t, "", stockVersion) })
+	t.Run("embedded version", func(t *testing.T) { testDaemonMCPEventsEndpoint(t, "2.3.4-embedded", "2.3.4-embedded") })
+}
+
+func testDaemonMCPEventsEndpoint(t *testing.T, override, wantVersion string) {
+	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "state.db"))
 	if err != nil {
@@ -407,10 +423,13 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 		"WHINNY_MCP_LISTEN": addr,
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
-	d := Deps{Store: st, Env: func(k string) string { return env[k] },
+	d := Deps{Version: override, Store: st, Env: func(k string) string { return env[k] }, DefaultTransport: "apron", Providers: map[string]transport.Provider{"slack": slack.New()},
 		RunDaemon: func(ctx context.Context, cfg daemon.Config, deps daemon.Deps) error {
 			if cfg.Transport != daemon.TransportSlack || deps.ObserveReply == nil {
 				t.Fatal("Slack reply observer was not wired")
+			}
+			if deps.Settings.BotToken != "xoxb-test" || deps.Settings.AppToken != "xapp-test" || !deps.Settings.Listen || deps.Settings.URL != "" || deps.Settings.Token != "" {
+				t.Errorf("settings = %+v", deps.Settings)
 			}
 			for _, tc := range []struct {
 				token, origin, method string
@@ -453,8 +472,8 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 							t.Fatalf("discovery response: %s", body)
 						}
 					case "initialize":
-						if rpc.Result.ServerInfo.Version != buildVersion {
-							t.Fatalf("server version = %q, want %q", rpc.Result.ServerInfo.Version, buildVersion)
+						if rpc.Result.ServerInfo.Version != wantVersion {
+							t.Fatalf("server version = %q, want %q", rpc.Result.ServerInfo.Version, wantVersion)
 						}
 					}
 				}
@@ -479,6 +498,7 @@ func TestObservedReply(t *testing.T) {
 	t.Run("a real reply maps to the observed reply", func(t *testing.T) {
 		ev := daemon.LinkEvent{
 			RoomID: "C1",
+			Cursor: 1700000000000400,
 			Msg: wake.Msg{
 				MessageID: "1700000000.000400",
 				ReplyTo:   "1700000000.000050",

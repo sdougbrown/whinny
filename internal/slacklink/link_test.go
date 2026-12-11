@@ -1,4 +1,4 @@
-package daemon
+package slacklink
 
 import (
 	"context"
@@ -11,8 +11,9 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
-	"github.com/sdougbrown/whinny/internal/wake"
+	. "github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/watch"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // slackAPIFake plays the Web API endpoints the Slack link calls. Each
@@ -35,7 +36,7 @@ func TestSlackIdentify(t *testing.T) {
 		"auth.test": `{"ok":true,"user_id":"U9","bot_id":"B1"}`,
 	})
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	if err := l.Identify(context.Background()); err != nil {
 		t.Fatalf("Identify: %v", err)
 	}
@@ -162,32 +163,6 @@ func TestSlackEventSkipsDeletesAndUnknown(t *testing.T) {
 	}
 }
 
-func TestSlackPostThreadTS(t *testing.T) {
-	var got map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in map[string]any
-		json.NewDecoder(r.Body).Decode(&in)
-		if r.URL.Path == "/chat.postMessage" {
-			got = in
-			w.Write([]byte(`{"ok":true,"ts":"1700000000.000900","channel":"C1"}`))
-			return
-		}
-		w.Write([]byte(`{"ok":false,"error":"not_mocked"}`))
-	}))
-	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
-	ts, err := l.Post(context.Background(), "C1", "here you go", "1700000000.000500")
-	if err != nil {
-		t.Fatalf("Post: %v", err)
-	}
-	if ts != "1700000000.000900" {
-		t.Errorf("ts = %q", ts)
-	}
-	if got["channel"] != "C1" || got["text"] != "here you go" || got["thread_ts"] != "1700000000.000500" {
-		t.Errorf("post params = %v", got)
-	}
-}
-
 func TestSlackHistory(t *testing.T) {
 	var gotOldest string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -211,11 +186,11 @@ func TestSlackHistory(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	if err := l.Identify(context.Background()); err != nil {
 		t.Fatalf("Identify: %v", err)
 	}
-	events, err := l.History(context.Background(), "C1", slack.TSToCursor("1700000000.000100"), 50)
+	events, err := l.Replay(context.Background(), "C1", slack.TSToCursor("1700000000.000100"), 50)
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -248,7 +223,7 @@ func TestSlackRooms(t *testing.T) {
 		w.Write([]byte(`{"ok":true,"channels":[{"id":"D1","name":"","is_im":true}],"response_metadata":{}}`))
 	}))
 	defer srv.Close()
-	l := newSlackLink(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
 	rooms, err := l.Rooms(context.Background())
 	if err != nil {
 		t.Fatalf("Rooms: %v", err)
@@ -350,9 +325,9 @@ func TestSlackHistoryImageURL(t *testing.T) {
 		]}`))
 	}))
 	t.Cleanup(srv.Close)
-	l := newSlackLink(slack.NewClient("xoxb-test", slack.WithBaseURL(srv.URL)), nil)
+	l := New(slack.NewClient("xoxb-test", slack.WithBaseURL(srv.URL)), nil)
 
-	evs, err := l.History(context.Background(), "C1", 0, 20)
+	evs, err := l.Replay(context.Background(), "C1", 0, 20)
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}

@@ -1,4 +1,4 @@
-package daemon
+package slacklink
 
 import (
 	"context"
@@ -9,7 +9,8 @@ import (
 
 	"github.com/sdougbrown/whinny/internal/slack"
 	"github.com/sdougbrown/whinny/internal/slack/slackws"
-	"github.com/sdougbrown/whinny/internal/wake"
+	. "github.com/sdougbrown/whinny/internal/transport"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 // slackLink adapts a Slack Web API client plus a Socket Mode client to
@@ -22,8 +23,8 @@ type slackLink struct {
 	botID      string
 }
 
-// newSlackLink wraps the two Slack clients.
-func newSlackLink(api *slack.Client, ws *slackws.Client) *slackLink {
+// New wraps the two Slack clients.
+func New(api *slack.Client, ws *slackws.Client) *slackLink {
 	return &slackLink{api: api, ws: ws}
 }
 
@@ -53,11 +54,18 @@ func (l *slackLink) BotID() string { return l.botID }
 // hook the Run loop looks for on any Link, and is called after the
 // daemon's link and history cache are set, so the hook never runs
 // against a nil dependency.
-func (l *slackLink) SetOnReconnect(fn func()) { l.ws.SetOnReconnect(fn) }
+func (l *slackLink) SetOnReconnect(fn func()) {
+	if l.ws != nil {
+		l.ws.SetOnReconnect(fn)
+	}
+}
 
 // Events pumps Socket Mode events, keeping message and app_mention
 // events.
 func (l *slackLink) Events(ctx context.Context) (<-chan LinkEvent, error) {
+	if l.ws == nil {
+		return nil, fmt.Errorf("slack socket mode is not available")
+	}
 	out := make(chan LinkEvent)
 	go func() {
 		defer close(out)
@@ -156,19 +164,10 @@ func (l *slackLink) wakeMsg(m slack.Msg) wake.Msg {
 	}
 }
 
-// Post posts to a channel, or to the thread the given ts started.
-func (l *slackLink) Post(ctx context.Context, roomID, text, replyTo string) (string, error) {
-	res, err := l.api.PostMessage(ctx, slack.PostParams{Channel: roomID, Text: text, ThreadTS: replyTo})
-	if err != nil {
-		return "", err
-	}
-	return res.TS, nil
-}
-
-// History fetches a channel's history and keeps the messages strictly
+// Replay fetches a channel's history and keeps the messages strictly
 // newer than the after cursor (a ts in microseconds), oldest first.
 // Slack's oldest param is inclusive, so the filter is applied here.
-func (l *slackLink) History(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
+func (l *slackLink) Replay(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
 	res, err := l.api.ConversationsHistory(ctx, slack.HistoryParams{
 		Channel: roomID,
 		Oldest:  slack.CursorToTS(after),
