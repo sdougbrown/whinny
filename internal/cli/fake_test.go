@@ -4,17 +4,17 @@ import (
 	"context"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // fakeClient is a deterministic RoomClient for handler tests.
 type fakeClient struct {
-	joined      []apronws.Room
-	notJoined   []apronws.Room
-	posts       []apronws.PostParams
-	threads     []apronws.CreateThreadParams
-	histories   []apronws.HistoryParams
-	history     apronws.HistoryResult
+	joined      []transport.Room
+	notJoined   []transport.Room
+	posts       []transport.PostParams
+	threads     []transport.CreateThreadParams
+	histories   []transport.HistoryParams
+	history     transport.HistoryResult
 	joinedRooms []string
 	postID      string
 	threadID    string
@@ -23,7 +23,7 @@ type fakeClient struct {
 	// reactionSets records SetReactions calls in order.
 	reactionSets    []reactionSetCall
 	setReactionsErr error
-	emojiCatalog    map[string]apronws.EmojiEntry
+	emojiCatalog    map[string]transport.EmojiEntry
 	capabilities    []string
 }
 
@@ -33,26 +33,26 @@ type reactionSetCall struct {
 	Emojis    []string
 }
 
-func (f *fakeClient) PostMessage(_ context.Context, p apronws.PostParams) (apronws.PostResult, error) {
+func (f *fakeClient) PostMessage(_ context.Context, p transport.PostParams) (transport.PostResult, error) {
 	if f.postErr != nil {
-		return apronws.PostResult{}, f.postErr
+		return transport.PostResult{}, f.postErr
 	}
 	f.posts = append(f.posts, p)
-	return apronws.PostResult{MessageID: f.postID}, nil
+	return transport.PostResult{MessageID: f.postID}, nil
 }
 
-func (f *fakeClient) History(_ context.Context, p apronws.HistoryParams) (apronws.HistoryResult, error) {
+func (f *fakeClient) History(_ context.Context, p transport.HistoryParams) (transport.HistoryResult, error) {
 	f.histories = append(f.histories, p)
 	return f.history, nil
 }
 
-func (f *fakeClient) RoomList(_ context.Context, _ apronws.RoomListParams) (apronws.RoomListResult, error) {
-	return apronws.RoomListResult{Joined: f.joined, NotJoined: f.notJoined}, nil
+func (f *fakeClient) RoomList(_ context.Context, _ transport.RoomListParams) (transport.RoomListResult, error) {
+	return transport.RoomListResult{Joined: f.joined, NotJoined: f.notJoined}, nil
 }
 
-func (f *fakeClient) CreateThread(_ context.Context, p apronws.CreateThreadParams) (apronws.Room, error) {
+func (f *fakeClient) CreateThread(_ context.Context, p transport.CreateThreadParams) (transport.Room, error) {
 	f.threads = append(f.threads, p)
-	return apronws.Room{ID: f.threadID, Title: p.Title, ParentRoomID: p.ParentRoomID}, nil
+	return transport.Room{ID: f.threadID, Title: p.Title, ParentRoomID: p.ParentRoomID}, nil
 }
 
 func (f *fakeClient) JoinRoom(_ context.Context, id string) error {
@@ -77,7 +77,7 @@ func (f *fakeClient) HasCapability(name string) bool {
 	return false
 }
 
-func (f *fakeClient) EmojiCatalog(_ context.Context) (map[string]apronws.EmojiEntry, error) {
+func (f *fakeClient) EmojiCatalog(_ context.Context) (map[string]transport.EmojiEntry, error) {
 	return f.emojiCatalog, nil
 }
 

@@ -1,39 +1,13 @@
 package apronws
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
-	"strconv"
 	"time"
+
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
-// LogID is a position in the server's append-only log (§2.1): a decimal
-// string of Unix epoch milliseconds on the wire, an int64 in Go. The
-// decoder accepts the string shape the protocol names and a bare number.
-type LogID int64
-
-func (l *LogID) UnmarshalJSON(data []byte) error {
-	s := string(bytes.TrimSpace(data))
-	if s == "null" {
-		return nil
-	}
-	// A JSON string keeps its quotes; strip one pair.
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		s = s[1 : len(s)-1]
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return fmt.Errorf("log_id must be a decimal string: %w", err)
-	}
-	*l = LogID(n)
-	return nil
-}
-
-// MarshalJSON emits the wire shape: a decimal string.
-func (l LogID) MarshalJSON() ([]byte, error) {
-	return []byte(strconv.Quote(strconv.FormatInt(int64(l), 10))), nil
-}
+type LogID = transport.LogID
 
 // Kind discriminates the payload carried by a Record.
 type Kind int
@@ -95,41 +69,10 @@ func decodeServerInfo(data []byte) (ServerInfo, error) {
 	return info, nil
 }
 
-// Message is an inbound chat message push. A delete tombstone drops Body
-// and Ext; at equal LogID a tombstone wins over the message it replaces.
-type Message struct {
-	MessageID string `json:"message_id"`
-	LogID     LogID  `json:"log_id"`
-	PrevLogID *LogID `json:"prev_log_id"`
-	RoomID    string `json:"room_id"`
-	From      From   `json:"from"`
-	// Body is nil for a delete tombstone.
-	Body *Body `json:"body"`
-	// ReplyTo, when present, links the message to the one it replies to.
-	ReplyTo *ReplyTo `json:"reply_to"`
-	// Deleted is set on a delete tombstone.
-	Deleted bool `json:"deleted"`
-	// Ext is nil for a delete tombstone.
-	Ext json.RawMessage `json:"ext"`
-}
-
-// From identifies the author of a message.
-type From struct {
-	UserID string `json:"user_id"`
-	Name   string `json:"name"`
-}
-
-// Body is the content of a message.
-type Body struct {
-	Text     string          `json:"text"`
-	Mentions json.RawMessage `json:"mentions,omitempty"`
-	Embeds   json.RawMessage `json:"embeds,omitempty"`
-}
-
-// ReplyTo links a message or post to the message it replies to.
-type ReplyTo struct {
-	MessageID string `json:"message_id"`
-}
+type Message = transport.Message
+type From = transport.From
+type Body = transport.Body
+type ReplyTo = transport.ReplyTo
 
 // RoomUpdate is a room_update push. Kind is one of "joined", "left",
 // "updated", "memberships"; Raw carries the full payload.
@@ -148,19 +91,13 @@ type Activity struct {
 // empty set is their clear. A message-wide snapshot is several records
 // at consecutive log positions.
 type ReactionsRecord struct {
-	LogID     LogID         `json:"log_id"`
-	MessageID string        `json:"message_id"`
-	RoomID    string        `json:"room_id"`
-	Reactions []ReactionSet `json:"reactions"`
+	transport.ReactionsRecord
 	// Raw carries the full push payload.
 	Raw json.RawMessage `json:"-"`
 }
 
 // ReactionSet is one author's complete emoji set on a message.
-type ReactionSet struct {
-	From   From     `json:"from"`
-	Emojis []string `json:"emojis"`
-}
+type ReactionSet = transport.ReactionSet
 
 // decodePush decodes an inbound push. Unknown methods return ok=false;
 // they are ignored, not errors.

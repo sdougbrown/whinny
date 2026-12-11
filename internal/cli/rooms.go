@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // RoomsHandler runs `whinny rooms`: it lists the joined and not-joined
@@ -21,7 +21,7 @@ func RoomsHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer client.Close()
 		}
-		res, err := client.RoomList(ctx, apronws.RoomListParams{})
+		res, err := client.RoomList(ctx, transport.RoomListParams{})
 		if err != nil {
 			return nil, OperationalErrorf("room list: %v", err)
 		}
@@ -44,7 +44,7 @@ func RoomsHandler(d Deps) clicontract.HandleFunc {
 	}
 }
 
-func roomLine(b *strings.Builder, r apronws.Room) {
+func roomLine(b *strings.Builder, r transport.Room) {
 	fmt.Fprintf(b, "  %s", r.ID)
 	if r.Title != "" {
 		fmt.Fprintf(b, "  %s", r.Title)
@@ -53,9 +53,9 @@ func roomLine(b *strings.Builder, r apronws.Room) {
 }
 
 // nonNil renders a nil room slice as an empty JSON array, not null.
-func nonNil(rooms []apronws.Room) []apronws.Room {
+func nonNil(rooms []transport.Room) []transport.Room {
 	if rooms == nil {
-		return []apronws.Room{}
+		return []transport.Room{}
 	}
 	return rooms
 }

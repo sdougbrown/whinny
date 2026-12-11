@@ -6,8 +6,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/slack"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // SlackClient is the RoomClient over the Slack Web API: the CLI's send
@@ -37,7 +37,7 @@ func NewSlackClient(api *slack.Client) *SlackClient {
 // PostMessage posts p.Body.Text to the channel p.RoomID, threading it
 // under p.ReplyTo.MessageID when set. The result's MessageID is the
 // posted message's ts.
-func (c *SlackClient) PostMessage(ctx context.Context, p apronws.PostParams) (apronws.PostResult, error) {
+func (c *SlackClient) PostMessage(ctx context.Context, p transport.PostParams) (transport.PostResult, error) {
 	threadTS := ""
 	if p.ReplyTo != nil {
 		threadTS = p.ReplyTo.MessageID
@@ -48,9 +48,9 @@ func (c *SlackClient) PostMessage(ctx context.Context, p apronws.PostParams) (ap
 		ThreadTS: threadTS,
 	})
 	if err != nil {
-		return apronws.PostResult{}, err
+		return transport.PostResult{}, err
 	}
-	return apronws.PostResult{MessageID: res.TS}, nil
+	return transport.PostResult{MessageID: res.TS}, nil
 }
 
 // RoomList lists unarchived channels, IMs, and MPIMs — the same
@@ -60,37 +60,37 @@ func (c *SlackClient) PostMessage(ctx context.Context, p apronws.PostParams) (ap
 // conversations.list returns no MPIMs. It follows cursors and splits
 // the result: joined holds channels the bot is a member of and the
 // bot's own IMs, not-joined holds the rest.
-func (c *SlackClient) RoomList(ctx context.Context, _ apronws.RoomListParams) (apronws.RoomListResult, error) {
+func (c *SlackClient) RoomList(ctx context.Context, _ transport.RoomListParams) (transport.RoomListResult, error) {
 	// The shared listing keeps receive and send agreeing on which
 	// rooms exist. IMs count as joined: the bot is by definition in
 	// its own IMs.
 	channels, err := c.api.ConversationsListAll(ctx,
 		[]string{"public_channel", "private_channel", "mpim", "im"})
 	if err != nil {
-		return apronws.RoomListResult{}, err
+		return transport.RoomListResult{}, err
 	}
-	var joined, notJoined []apronws.Room
+	var joined, notJoined []transport.Room
 	for _, ch := range channels {
-		room := apronws.Room{ID: ch.ID, Title: ch.Name}
+		room := transport.Room{ID: ch.ID, Title: ch.Name}
 		if ch.IsMember || ch.IsIM {
 			joined = append(joined, room)
 		} else {
 			notJoined = append(notJoined, room)
 		}
 	}
-	return apronws.RoomListResult{Joined: joined, NotJoined: notJoined}, nil
+	return transport.RoomListResult{Joined: joined, NotJoined: notJoined}, nil
 }
 
 // History fetches the channel's message history and maps each Slack
 // message to the apron shape: the message id is the ts, the author is
 // the user id, and the thread parent is ReplyTo.
-func (c *SlackClient) History(ctx context.Context, p apronws.HistoryParams) (apronws.HistoryResult, error) {
+func (c *SlackClient) History(ctx context.Context, p transport.HistoryParams) (transport.HistoryResult, error) {
 	res, err := c.api.ConversationsHistory(ctx, slack.HistoryParams{
 		Channel: p.RoomID,
 		Limit:   p.Limit,
 	})
 	if err != nil {
-		return apronws.HistoryResult{}, err
+		return transport.HistoryResult{}, err
 	}
 	// Slack returns newest first; the history contract is oldest
 	// first, matching the daemon's slackLink ordering.
@@ -104,7 +104,7 @@ func (c *SlackClient) History(ctx context.Context, p apronws.HistoryParams) (apr
 		// attribute as bot:<bot id>.
 		log.Printf("whinny: resolve slack identity: %v", err)
 	}
-	msgs := make([]apronws.Message, 0, len(res.Messages))
+	msgs := make([]transport.Message, 0, len(res.Messages))
 	for _, m := range res.Messages {
 		if m.DeletedTS != "" || m.Subtype == "message_deleted" {
 			// A tombstone replaces the message it removes: the id
@@ -114,8 +114,8 @@ func (c *SlackClient) History(ctx context.Context, p apronws.HistoryParams) (apr
 			if id == "" {
 				id = m.MessageID
 			}
-			msgs = append(msgs, apronws.Message{
-				LogID:     apronws.LogID(slack.TSToCursor(id)),
+			msgs = append(msgs, transport.Message{
+				LogID:     transport.LogID(slack.TSToCursor(id)),
 				MessageID: id,
 				RoomID:    m.RoomID,
 				Deleted:   true,
@@ -125,25 +125,25 @@ func (c *SlackClient) History(ctx context.Context, p apronws.HistoryParams) (apr
 		// The ts converts to a log position so --since/--before
 		// filtering works on Slack; per-channel ordering is preserved.
 		from := slack.AuthorID(m.FromUserID, m.BotID, c.selfUserID, c.selfBotID)
-		msg := apronws.Message{
-			LogID:     apronws.LogID(slack.TSToCursor(m.MessageID)),
+		msg := transport.Message{
+			LogID:     transport.LogID(slack.TSToCursor(m.MessageID)),
 			MessageID: m.MessageID,
 			RoomID:    m.RoomID,
-			From:      apronws.From{UserID: from},
-			Body:      &apronws.Body{Text: m.Text},
+			From:      transport.From{UserID: from},
+			Body:      &transport.Body{Text: m.Text},
 		}
 		if m.ReplyTo != "" {
-			msg.ReplyTo = &apronws.ReplyTo{MessageID: m.ReplyTo}
+			msg.ReplyTo = &transport.ReplyTo{MessageID: m.ReplyTo}
 		}
 		msgs = append(msgs, msg)
 	}
-	return apronws.HistoryResult{Messages: msgs}, nil
+	return transport.HistoryResult{Messages: msgs}, nil
 }
 
 // CreateThread is a usage error: Slack threads are not rooms, so the
 // --thread-of flow has no Slack equivalent.
-func (c *SlackClient) CreateThread(_ context.Context, _ apronws.CreateThreadParams) (apronws.Room, error) {
-	return apronws.Room{}, UsageErrorf("thread rooms are not supported on the Slack transport (Slack threads are not rooms)")
+func (c *SlackClient) CreateThread(_ context.Context, _ transport.CreateThreadParams) (transport.Room, error) {
+	return transport.Room{}, &transport.InputError{Message: "thread rooms are not supported on the Slack transport (Slack threads are not rooms)"}
 }
 
 // JoinRoom is a no-op: posting to a Slack channel the bot is in
@@ -155,7 +155,7 @@ func (c *SlackClient) JoinRoom(_ context.Context, _ string) error { return nil }
 // Unicode-to-name mapping has no Slack-side API surface worth
 // replicating here.
 func (c *SlackClient) SetReactions(_ context.Context, _ string, _ []string) error {
-	return UsageErrorf("reactions are not supported on the Slack transport yet")
+	return &transport.InputError{Message: "reactions are not supported on the Slack transport yet"}
 }
 
 // HasCapability is false: Slack has no apron capability list.
@@ -163,7 +163,7 @@ func (c *SlackClient) HasCapability(_ string) bool { return false }
 
 // EmojiCatalog returns nil: Slack's emoji.list maps names to image
 // URLs, not a reaction catalog in apron's shape.
-func (c *SlackClient) EmojiCatalog(_ context.Context) (map[string]apronws.EmojiEntry, error) {
+func (c *SlackClient) EmojiCatalog(_ context.Context) (map[string]transport.EmojiEntry, error) {
 	return nil, nil
 }
 

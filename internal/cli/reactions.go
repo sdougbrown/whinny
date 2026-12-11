@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/guard"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // maxEmojiList caps the emoji catalog rows the --list text output
@@ -67,17 +66,16 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 	}
 	client, owned, err := d.connect(ctx, inv)
 	if err != nil {
-		var uerr *Error
-		if errors.As(err, &uerr) && uerr.Class == ClassUsage {
+		if usage := transportUsageError(err, ""); usage != nil {
 			bucket.Refund()
-			return nil, err
+			return nil, usage
 		}
 		return failSend(err)
 	}
 	if owned {
 		defer client.Close()
 	}
-	rooms, err := client.RoomList(ctx, apronws.RoomListParams{})
+	rooms, err := client.RoomList(ctx, transport.RoomListParams{})
 	if err != nil {
 		return failSend(OperationalErrorf("room list: %v", err))
 	}
@@ -102,15 +100,9 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 		// the caller got wrong, such as `Unknown message "m9"` for an
 		// id from another room (§4.7 resolves through the caller's
 		// visible messages).
-		var uerr *Error
-		if errors.As(err, &uerr) && uerr.Class == ClassUsage {
+		if usage := transportUsageError(err, "reactions: "); usage != nil {
 			bucket.Refund()
-			return nil, err
-		}
-		var aerr *apronws.Error
-		if errors.As(err, &aerr) && aerr.Code == apronws.CodeInvalidParams {
-			bucket.Refund()
-			return nil, UsageErrorf("reactions: %s", aerr.Message)
+			return nil, usage
 		}
 		return failSend(OperationalErrorf("reactions: %v", err))
 	}

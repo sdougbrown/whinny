@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/guard"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // breakerDeps builds postDeps with a high rate (so the bucket never
@@ -44,7 +44,7 @@ func postOnce(t *testing.T, d Deps) error {
 // latch — and the sixth post is refused by the persisted latch.
 func TestPostBreakerTripsOnRateLimitDenials(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -90,7 +90,7 @@ func TestPostBreakerTripsOnRateLimitDenials(t *testing.T) {
 // latch.
 func TestPostBreakerTripsOnPostFailures(t *testing.T) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postID:  "msg-1",
 		postErr: errors.New("send failed"),
 	}
@@ -122,7 +122,7 @@ func TestPostBreakerTripsOnPostFailures(t *testing.T) {
 // failures — so the breaker does not latch.
 func TestPostSuccessResetsFailureCounter(t *testing.T) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postID:  "msg-1",
 		postErr: errors.New("send failed"),
 	}
@@ -168,7 +168,7 @@ func TestPostSuccessResetsFailureCounter(t *testing.T) {
 // counter or latch the breaker, even at the trip threshold.
 func TestPostQuietDenialDoesNotBump(t *testing.T) {
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 		postID: "msg-1",
 	}
 	d := postDeps(t, c)
@@ -209,7 +209,7 @@ func TestBreakerLatchPersistsAcrossReopen(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postID:  "msg-1",
 		postErr: errors.New("send failed"),
 	}
@@ -251,7 +251,7 @@ func TestBreakerLatchPersistsAcrossReopen(t *testing.T) {
 // counter, so the next post is allowed.
 func TestBreakerClear(t *testing.T) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postID:  "msg-1",
 		postErr: errors.New("send failed"),
 	}
@@ -284,7 +284,7 @@ func TestBreakerClear(t *testing.T) {
 // denial text with the kind prefix.
 func TestPostBreakerRefusalMatchesGuardFormat(t *testing.T) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postID:  "msg-1",
 		postErr: errors.New("send failed"),
 	}
@@ -327,7 +327,7 @@ func TestPostBreakerRefusalMatchesGuardFormat(t *testing.T) {
 // counter, so it can never contribute to a breaker trip.
 func TestPostRoomResolutionErrorDoesNotBump(t *testing.T) {
 	c := &fakeClient{
-		joined:  []apronws.Room{{ID: "r1", Title: "General"}},
+		joined:  []transport.Room{{ID: "r1", Title: "General"}},
 		postErr: errors.New("send failed"),
 	}
 	d := postDeps(t, c)

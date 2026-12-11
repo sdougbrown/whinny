@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sdougbrown/whinny/internal/apronws/apronfake"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 func TestConnectHandshake(t *testing.T) {
@@ -357,6 +358,50 @@ func TestSetReactions(t *testing.T) {
 
 	if err := c.SetReactions(ctx, "m1", []string{"👍", ":party:"}); err != nil {
 		t.Fatalf("SetReactions: %v", err)
+	}
+}
+
+func TestRoomClientSetReactionsErrorClassification(t *testing.T) {
+	f := apronfake.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() {
+		fc, err := f.WaitConn(1)
+		if err != nil {
+			f.ReportError(err)
+			return
+		}
+		if err := fc.Handshake(ctx, 30); err != nil {
+			f.ReportError(err)
+			return
+		}
+		for _, code := range []int{CodeInvalidParams, -32603} {
+			fr, err := fc.RecvFrame(ctx)
+			if err != nil {
+				f.ReportError(err)
+				return
+			}
+			if err := fc.SendFrame(map[string]any{"id": fr.ID, "error": map[string]any{"code": code, "message": "server says no"}}); err != nil {
+				f.ReportError(err)
+				return
+			}
+		}
+	}()
+	c, err := Connect(ctx, Options{URL: f.WSURL(), Token: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	client := RoomClient{c}
+	err = client.SetReactions(ctx, "m1", []string{"👍"})
+	var input *transport.InputError
+	if !errors.As(err, &input) || input.Message != "server says no" {
+		t.Fatalf("invalid params = %v, want input error with server message", err)
+	}
+	err = client.SetReactions(ctx, "m1", []string{"👍"})
+	var server *Error
+	if !errors.As(err, &server) || server.Code != -32603 {
+		t.Fatalf("other error = %v, want original server error", err)
 	}
 }
 

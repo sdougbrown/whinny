@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 func reactionsDeps(t *testing.T) (Deps, *fakeClient, *store.Store) {
 	t.Helper()
 	c := &fakeClient{
-		joined: []apronws.Room{{ID: "r1", Title: "General"}},
+		joined: []transport.Room{{ID: "r1", Title: "General"}},
 	}
 	c.capabilities = []string{"reactions"}
 	st, err := store.Open(t.TempDir() + "/state.db")
@@ -69,7 +69,7 @@ func TestReactionsHandlerServerUnknownMessageIsUsageError(t *testing.T) {
 	// caller mistake: it must surface as a usage error that refunds
 	// the rate token, never count toward the breaker.
 	d, c, _ := reactionsDeps(t)
-	c.setReactionsErr = &apronws.Error{Code: -32602, Message: `Unknown message "m9"`}
+	c.setReactionsErr = &transport.InputError{Message: `Unknown message "m9"`}
 	_, err := d.ReactionsHandler(context.Background(), inv("reactions", []string{"👍"}, map[string]string{"room": "r1", "message": "m9"}, nil), nil)
 	if err == nil || !strings.Contains(err.Error(), `Unknown message "m9"`) {
 		t.Fatalf("error = %v, want the server's message carried through", err)
@@ -88,7 +88,7 @@ func TestReactionsHandlerMessageInNotJoinedRoomReacts(t *testing.T) {
 	// not-joined rooms by id, and the server checks visibility itself.
 	d, c, _ := reactionsDeps(t)
 	c.joined = nil
-	c.notJoined = []apronws.Room{{ID: "r1", Title: "General"}}
+	c.notJoined = []transport.Room{{ID: "r1", Title: "General"}}
 	_, err := d.ReactionsHandler(context.Background(), inv("reactions", []string{"👍"}, map[string]string{"room": "r1", "message": "m1"}, nil), nil)
 	if err != nil {
 		t.Fatalf("reactions: %v", err)
@@ -180,7 +180,7 @@ func TestReactionsHandlerUsageErrors(t *testing.T) {
 
 func TestReactionsHandlerListWithoutRoom(t *testing.T) {
 	d, c, _ := reactionsDeps(t)
-	c.emojiCatalog = map[string]apronws.EmojiEntry{":party:": {URL: "http://x/p.png"}}
+	c.emojiCatalog = map[string]transport.EmojiEntry{":party:": {URL: "http://x/p.png"}}
 	out, err := d.ReactionsHandler(context.Background(), inv("reactions", nil, nil, map[string]bool{"list": true}), nil)
 	if err != nil {
 		t.Fatalf("reactions --list: %v", err)
@@ -200,13 +200,13 @@ func TestReactionsHandlerListWithoutRoom(t *testing.T) {
 func TestReactionsHandlerSlackRefusal(t *testing.T) {
 	// The slack transport's SetReactions refusal is a usage error; the
 	// handler must refund the rate token for it (no breaker count).
-	d, _, _ := reactionsDeps(t)
-	sc := &refusingClient{}
+	d, c, _ := reactionsDeps(t)
+	sc := &refusingClient{fakeClient: *c}
 	d.Client = sc
 	d.Env = func(string) string { return "" }
 	_, err := d.ReactionsHandler(context.Background(), inv("reactions", []string{"👍"}, map[string]string{"room": "r1", "message": "m1"}, nil), nil)
-	if err == nil {
-		t.Fatal("reactions on refusing client succeeded")
+	if e, ok := err.(*Error); !ok || e.Class != ClassUsage || e.Message != "reactions: reactions are not supported on the Slack transport yet" {
+		t.Fatalf("error = %v, want the Slack refusal as a usage error", err)
 	}
 	v, err := d.Store.GetMeta(context.Background(), store.MetaPostFailures)
 	if err != nil {
@@ -222,12 +222,12 @@ func TestReactionsHandlerSlackRefusal(t *testing.T) {
 type refusingClient struct{ fakeClient }
 
 func (f *refusingClient) SetReactions(_ context.Context, _ string, _ []string) error {
-	return UsageErrorf("reactions are not supported on the Slack transport yet")
+	return &transport.InputError{Message: "reactions are not supported on the Slack transport yet"}
 }
 
 func TestReactionsHandlerListJSON(t *testing.T) {
 	d, c, _ := reactionsDeps(t)
-	c.emojiCatalog = map[string]apronws.EmojiEntry{":party:": {URL: "http://x/p.png"}}
+	c.emojiCatalog = map[string]transport.EmojiEntry{":party:": {URL: "http://x/p.png"}}
 	out, err := d.ReactionsHandler(context.Background(), inv("reactions", nil, nil, map[string]bool{"list": true, "json": true}), nil)
 	if err != nil {
 		t.Fatalf("reactions --list --json: %v", err)
@@ -239,7 +239,7 @@ func TestReactionsHandlerListJSON(t *testing.T) {
 	if reactions, ok := m["reactions"].(bool); !ok || !reactions {
 		t.Errorf("reactions = %v, want true (fake advertises reactions)", m["reactions"])
 	}
-	emoji, ok := m["emoji"].(map[string]apronws.EmojiEntry)
+	emoji, ok := m["emoji"].(map[string]transport.EmojiEntry)
 	if !ok || len(emoji) != 1 {
 		t.Errorf("emoji = %v, want the one catalog entry", m["emoji"])
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/sdougbrown/cli-contract"
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
 // DefaultHistoryLimit is the history limit when --limit is omitted or
@@ -16,14 +16,14 @@ const DefaultHistoryLimit = 50
 
 // historyMessage is one history message's JSON projection.
 type historyMessage struct {
-	MessageID string                `json:"message_id"`
-	LogID     int64                 `json:"log_id"`
-	RoomID    string                `json:"room_id"`
-	From      apronws.From          `json:"from"`
-	Text      string                `json:"text"`
-	ReplyTo   string                `json:"reply_to,omitempty"`
-	Deleted   bool                  `json:"deleted,omitempty"`
-	Reactions []apronws.ReactionSet `json:"reactions,omitempty"`
+	MessageID string                  `json:"message_id"`
+	LogID     int64                   `json:"log_id"`
+	RoomID    string                  `json:"room_id"`
+	From      transport.From          `json:"from"`
+	Text      string                  `json:"text"`
+	ReplyTo   string                  `json:"reply_to,omitempty"`
+	Deleted   bool                    `json:"deleted,omitempty"`
+	Reactions []transport.ReactionSet `json:"reactions,omitempty"`
 }
 
 // HistoryHandler runs `whinny history`: it resolves the room, fetches
@@ -38,7 +38,7 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer client.Close()
 		}
-		rooms, err := client.RoomList(ctx, apronws.RoomListParams{})
+		rooms, err := client.RoomList(ctx, transport.RoomListParams{})
 		if err != nil {
 			return nil, OperationalErrorf("room list: %v", err)
 		}
@@ -50,7 +50,7 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		if limit <= 0 {
 			limit = DefaultHistoryLimit
 		}
-		h, err := client.History(ctx, apronws.HistoryParams{RoomID: room.ID, Limit: limit})
+		h, err := client.History(ctx, transport.HistoryParams{RoomID: room.ID, Limit: limit})
 		if err != nil {
 			return nil, OperationalErrorf("history: %v", err)
 		}
@@ -102,7 +102,7 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 // message's log id: newer when the since flag is set, older when the
 // before flag is set. A cursor the fetched window does not contain is a
 // usage error the caller can fix by widening --limit.
-func filterByCursor(msgs []apronws.Message, cursorID string, newer bool) ([]apronws.Message, error) {
+func filterByCursor(msgs []transport.Message, cursorID string, newer bool) ([]transport.Message, error) {
 	var cursorLog int64
 	found := false
 	for _, m := range msgs {
@@ -115,7 +115,7 @@ func filterByCursor(msgs []apronws.Message, cursorID string, newer bool) ([]apro
 	if !found {
 		return nil, UsageErrorf("cursor %s not in fetched history; increase --limit", cursorID)
 	}
-	out := make([]apronws.Message, 0, len(msgs))
+	out := make([]transport.Message, 0, len(msgs))
 	for _, m := range msgs {
 		if (newer && int64(m.LogID) > cursorLog) || (!newer && int64(m.LogID) < cursorLog) {
 			out = append(out, m)
@@ -124,7 +124,7 @@ func filterByCursor(msgs []apronws.Message, cursorID string, newer bool) ([]apro
 	return out, nil
 }
 
-func projectMessage(m apronws.Message, reactions []apronws.ReactionSet) historyMessage {
+func projectMessage(m transport.Message, reactions []transport.ReactionSet) historyMessage {
 	out := historyMessage{
 		MessageID: m.MessageID,
 		LogID:     int64(m.LogID),
@@ -148,14 +148,14 @@ func projectMessage(m apronws.Message, reactions []apronws.ReactionSet) historyM
 // the last record naming an author wins; the fold's result is the
 // current sets per message. A record whose message is not in the
 // window is dropped.
-func foldReactions(msgs []apronws.Message, records []apronws.ReactionsRecord) map[string][]apronws.ReactionSet {
+func foldReactions(msgs []transport.Message, records []transport.ReactionsRecord) map[string][]transport.ReactionSet {
 	inWindow := make(map[string]bool, len(msgs))
 	for _, m := range msgs {
 		inWindow[m.MessageID] = true
 	}
 	// The current state is one entry per author: the last record that
 	// names an author carries their whole set, so it simply overwrites.
-	current := make(map[string]map[string]apronws.ReactionSet) // messageID -> userID -> set
+	current := make(map[string]map[string]transport.ReactionSet) // messageID -> userID -> set
 	// order keeps each message's first-appearance author order, so the
 	// projection is deterministic regardless of map iteration.
 	order := make(map[string][]string)
@@ -164,7 +164,7 @@ func foldReactions(msgs []apronws.Message, records []apronws.ReactionsRecord) ma
 			continue
 		}
 		if current[rec.MessageID] == nil {
-			current[rec.MessageID] = make(map[string]apronws.ReactionSet)
+			current[rec.MessageID] = make(map[string]transport.ReactionSet)
 		}
 		for _, set := range rec.Reactions {
 			userID := set.From.UserID
@@ -187,9 +187,9 @@ func foldReactions(msgs []apronws.Message, records []apronws.ReactionsRecord) ma
 			current[rec.MessageID][userID] = set
 		}
 	}
-	out := make(map[string][]apronws.ReactionSet)
+	out := make(map[string][]transport.ReactionSet)
 	for messageID, authors := range current {
-		sets := make([]apronws.ReactionSet, 0, len(authors))
+		sets := make([]transport.ReactionSet, 0, len(authors))
 		for _, userID := range order[messageID] {
 			if set, ok := authors[userID]; ok {
 				sets = append(sets, set)

@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
 	"github.com/sdougbrown/whinny/internal/daemon"
 	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/watch"
 )
 
 // watchDeps builds Deps with a fake client and a temp-dir store.
 func watchDeps(t *testing.T) (Deps, *store.Store) {
 	t.Helper()
-	c := &fakeClient{joined: []apronws.Room{{ID: "r1", Title: "General"}}}
+	c := &fakeClient{joined: []transport.Room{{ID: "r1", Title: "General"}}}
 	path := filepath.Join(t.TempDir(), "state.db")
 	s, err := store.Open(path)
 	if err != nil {

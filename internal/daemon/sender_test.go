@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 	"github.com/sdougbrown/whinny/internal/wake"
 )
 
@@ -42,7 +42,7 @@ func TestSenderMetadata(t *testing.T) {
 
 func TestReactionSenderMetadataMixed(t *testing.T) {
 	cfg := Config{Owner: "owner"}
-	rec := apronws.ReactionsRecord{RoomID: "r", MessageID: "m", Reactions: []apronws.ReactionSet{{From: apronws.From{UserID: "owner", Name: "Owner"}, Emojis: []string{"+1"}}, {From: apronws.From{UserID: "other"}, Emojis: []string{"ok"}}}}
+	rec := transport.ReactionsRecord{RoomID: "r", MessageID: "m", Reactions: []transport.ReactionSet{{From: transport.From{UserID: "owner", Name: "Owner"}, Emojis: []string{"+1"}}, {From: transport.From{UserID: "other"}, Emojis: []string{"ok"}}}}
 	env := cfg.reactionEnvelope(rec)
 	if env.From != "owner" || !strings.Contains(env.Text, `name=Owner trust=other`) {
 		t.Fatalf("mixed reaction = %+v", env)

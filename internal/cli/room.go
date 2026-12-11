@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sdougbrown/whinny/internal/apronws"
+	"github.com/sdougbrown/whinny/internal/transport"
 )
 
-// RoomClient is the apron surface the CLI commands use; *apronws.Client
+// RoomClient is the apron surface the CLI commands use; *transport.Client
 // satisfies it.
 type RoomClient interface {
-	PostMessage(ctx context.Context, p apronws.PostParams) (apronws.PostResult, error)
-	History(ctx context.Context, p apronws.HistoryParams) (apronws.HistoryResult, error)
-	RoomList(ctx context.Context, p apronws.RoomListParams) (apronws.RoomListResult, error)
-	CreateThread(ctx context.Context, p apronws.CreateThreadParams) (apronws.Room, error)
+	PostMessage(ctx context.Context, p transport.PostParams) (transport.PostResult, error)
+	History(ctx context.Context, p transport.HistoryParams) (transport.HistoryResult, error)
+	RoomList(ctx context.Context, p transport.RoomListParams) (transport.RoomListResult, error)
+	CreateThread(ctx context.Context, p transport.CreateThreadParams) (transport.Room, error)
 	JoinRoom(ctx context.Context, roomID string) error
 	// SetReactions sets the caller's complete emoji set on one message;
 	// an empty set clears. A transport without reaction support returns
@@ -26,7 +26,7 @@ type RoomClient interface {
 	HasCapability(name string) bool
 	// EmojiCatalog lists the custom emoji when the transport offers a
 	// catalog; nil or empty when it does not.
-	EmojiCatalog(ctx context.Context) (map[string]apronws.EmojiEntry, error)
+	EmojiCatalog(ctx context.Context) (map[string]transport.EmojiEntry, error)
 	Close()
 }
 
@@ -46,7 +46,7 @@ type RoomError struct {
 	Kind  RoomErrorKind
 	Query string
 	// Rooms carries the ambiguous candidates.
-	Rooms []apronws.Room
+	Rooms []transport.Room
 }
 
 func (e *RoomError) Error() string {
@@ -69,7 +69,7 @@ func (e *RoomError) Error() string {
 // title match among joined rooms. Zero matches returns a RoomNoMatch
 // error; two or more title matches return a RoomAmbiguous error carrying
 // the candidates.
-func ResolveRoom(joined, notJoined []apronws.Room, query string) (apronws.Room, error) {
+func ResolveRoom(joined, notJoined []transport.Room, query string) (transport.Room, error) {
 	for _, r := range joined {
 		if r.ID == query {
 			return r, nil
@@ -80,7 +80,7 @@ func ResolveRoom(joined, notJoined []apronws.Room, query string) (apronws.Room, 
 			return r, nil
 		}
 	}
-	var matches []apronws.Room
+	var matches []transport.Room
 	for _, r := range joined {
 		if r.Title != "" && strings.EqualFold(r.Title, query) {
 			matches = append(matches, r)
@@ -88,10 +88,10 @@ func ResolveRoom(joined, notJoined []apronws.Room, query string) (apronws.Room, 
 	}
 	switch len(matches) {
 	case 0:
-		return apronws.Room{}, &RoomError{Kind: RoomNoMatch, Query: query}
+		return transport.Room{}, &RoomError{Kind: RoomNoMatch, Query: query}
 	case 1:
 		return matches[0], nil
 	default:
-		return apronws.Room{}, &RoomError{Kind: RoomAmbiguous, Query: query, Rooms: matches}
+		return transport.Room{}, &RoomError{Kind: RoomAmbiguous, Query: query, Rooms: matches}
 	}
 }
