@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,48 @@ import (
 	"github.com/sdougbrown/whinny/transport/slack"
 	"github.com/sdougbrown/whinny/wake"
 )
+
+func TestProviderSettingsReachOpen(t *testing.T) {
+	const key = "WHINNY_FIXTURE_ADDRESS"
+	const address = "fixture.example"
+	app, err := whinny.New(whinny.Config{
+		Env: func(name string) string {
+			if name == key {
+				return address
+			}
+			return ""
+		},
+		Transports: map[string]transport.Provider{"fixture": {
+			Resolve: func(in transport.Inputs) (transport.Settings, error) {
+				return transport.Settings{Values: map[string]string{"address": in.Env(key)}}, nil
+			},
+			Open: func(_ context.Context, settings transport.Settings) (transport.Transport, error) {
+				if settings.Values["address"] != address {
+					return nil, fmt.Errorf("open did not receive the resolved fixture address")
+				}
+				return fixture{}, nil
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := app.Run([]string{"rooms"}, nil, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "general") {
+		t.Fatalf("rooms exited %d; stdout=%q stderr=%q", code, &stdout, &stderr)
+	}
+}
+
+func TestMultipleProvidersRequireAnExplicitDefault(t *testing.T) {
+	provider := transport.Provider{Open: func(context.Context, transport.Settings) (transport.Transport, error) {
+		t.Fatal("New should not open a transport")
+		return nil, nil
+	}}
+	_, err := whinny.New(whinny.Config{Transports: map[string]transport.Provider{"first": provider, "second": provider}})
+	if err == nil || !strings.Contains(err.Error(), "DefaultTransport") {
+		t.Fatalf("New = %v, want an error explaining how to select a default", err)
+	}
+}
 
 func TestEmbeddedBinary(t *testing.T) {
 	dir := t.TempDir()

@@ -31,7 +31,8 @@ type Transport interface {
 type Settings struct {
 	URL, Token, BotToken, AppToken, SlackBaseURL string
 	Listen                                       bool
-	Values                                       map[string]string
+	// Values carries provider-specific settings from Resolve to Open.
+	Values map[string]string
 }
 
 type Open func(context.Context, Settings) (Transport, error)

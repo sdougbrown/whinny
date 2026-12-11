@@ -33,12 +33,19 @@ type App struct{ deps cli.Deps }
 
 // New checks the transport set without dialing any provider.
 func New(cfg Config) (*App, error) {
-	if cfg.DefaultTransport == "" && len(cfg.Transports) == 1 {
-		for name := range cfg.Transports {
-			cfg.DefaultTransport = name
+	if cfg.DefaultTransport == "" {
+		switch len(cfg.Transports) {
+		case 0:
+			return nil, fmt.Errorf("at least one transport is required")
+		case 1:
+			for name := range cfg.Transports {
+				cfg.DefaultTransport = name
+			}
+		default:
+			return nil, fmt.Errorf("set DefaultTransport when linking multiple transports")
 		}
 	}
-	if cfg.DefaultTransport == "" || cfg.Transports[cfg.DefaultTransport].Open == nil {
+	if cfg.Transports[cfg.DefaultTransport].Open == nil {
 		return nil, fmt.Errorf("default transport %q is not linked into this binary", cfg.DefaultTransport)
 	}
 	providers := maps.Clone(cfg.Transports)
