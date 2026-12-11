@@ -164,15 +164,6 @@ func (l *slackLink) wakeMsg(m slack.Msg) wake.Msg {
 	}
 }
 
-// Post posts to a channel, or to the thread the given ts started.
-func (l *slackLink) Post(ctx context.Context, roomID, text, replyTo string) (string, error) {
-	res, err := l.api.PostMessage(ctx, slack.PostParams{Channel: roomID, Text: text, ThreadTS: replyTo})
-	if err != nil {
-		return "", err
-	}
-	return res.TS, nil
-}
-
 // Replay fetches a channel's history and keeps the messages strictly
 // newer than the after cursor (a ts in microseconds), oldest first.
 // Slack's oldest param is inclusive, so the filter is applied here.

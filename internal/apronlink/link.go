@@ -122,19 +122,6 @@ func Event(rec apronws.Record) (LinkEvent, bool) {
 	return ev, true
 }
 
-// Post posts to a room, or to the thread the given message started.
-func (l *apronLink) Post(ctx context.Context, roomID, text, replyTo string) (string, error) {
-	p := apronws.PostParams{RoomID: roomID, Body: apronws.Body{Text: text}}
-	if replyTo != "" {
-		p.ReplyTo = &apronws.ReplyTo{MessageID: replyTo}
-	}
-	res, err := l.client.PostMessage(ctx, p)
-	if err != nil {
-		return "", err
-	}
-	return res.MessageID, nil
-}
-
 // Replay fetches a room's history and keeps the messages strictly
 // newer than the after cursor, oldest first.
 func (l *apronLink) Replay(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {

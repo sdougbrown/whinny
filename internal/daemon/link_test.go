@@ -82,19 +82,12 @@ func TestApronEventSkipsNonMessages(t *testing.T) {
 	}
 }
 
-// fakeLink is an in-memory Link for daemon tests: events are pushed
-// into a channel, history is a canned per-room list, and posts are
-// recorded.
+// fakeLink provides a channel for live events and a canned history for replay.
 type fakeLink struct {
 	events  chan LinkEvent
 	mu      sync.Mutex
 	history []LinkEvent
 	rooms   []RoomRef
-	posted  []postCall
-}
-
-type postCall struct {
-	roomID, text, replyTo string
 }
 
 func newFakeLink() *fakeLink {
@@ -102,11 +95,6 @@ func newFakeLink() *fakeLink {
 }
 
 func (f *fakeLink) Events(_ context.Context) (<-chan LinkEvent, error) { return f.events, nil }
-
-func (f *fakeLink) Post(_ context.Context, roomID, text, replyTo string) (string, error) {
-	f.posted = append(f.posted, postCall{roomID: roomID, text: text, replyTo: replyTo})
-	return "posted-1", nil
-}
 
 func (f *fakeLink) Replay(_ context.Context, roomID string, after int64, _ int) ([]LinkEvent, error) {
 	f.mu.Lock()

@@ -15,19 +15,12 @@ const KindMessage = "message"
 // Text; Rec carries the full reaction-set record.
 const KindReaction = "reaction"
 
-// Link is the room transport the daemon runs over. The daemon is the
-// consumer: it needs inbound message events, posting, history (for
-// catch-up and reply-author lookups), and the room list; everything
-// transport-specific (Slack threads, apron log ids) stays behind the
-// implementations.
+// Link supplies live events and replay for the wake daemon.
 type Link interface {
 	// Events delivers inbound message events; other kinds are filtered
 	// by the implementation. The channel closes when the transport
 	// stops or ctx is done.
 	Events(ctx context.Context) (<-chan LinkEvent, error)
-	// Post sends text to a room, optionally as a reply; returns the
-	// message id.
-	Post(ctx context.Context, roomID, text, replyTo string) (string, error)
 	// Replay returns message and reaction events for a room strictly
 	// newer than after (a cursor; 0 = from the start), oldest first,
 	// capped. Reaction events carry the full record in Rec.

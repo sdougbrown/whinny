@@ -163,32 +163,6 @@ func TestSlackEventSkipsDeletesAndUnknown(t *testing.T) {
 	}
 }
 
-func TestSlackPostThreadTS(t *testing.T) {
-	var got map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in map[string]any
-		json.NewDecoder(r.Body).Decode(&in)
-		if r.URL.Path == "/chat.postMessage" {
-			got = in
-			w.Write([]byte(`{"ok":true,"ts":"1700000000.000900","channel":"C1"}`))
-			return
-		}
-		w.Write([]byte(`{"ok":false,"error":"not_mocked"}`))
-	}))
-	defer srv.Close()
-	l := New(slack.NewClient("x-token", slack.WithBaseURL(srv.URL)), nil)
-	ts, err := l.Post(context.Background(), "C1", "here you go", "1700000000.000500")
-	if err != nil {
-		t.Fatalf("Post: %v", err)
-	}
-	if ts != "1700000000.000900" {
-		t.Errorf("ts = %q", ts)
-	}
-	if got["channel"] != "C1" || got["text"] != "here you go" || got["thread_ts"] != "1700000000.000500" {
-		t.Errorf("post params = %v", got)
-	}
-}
-
 func TestSlackHistory(t *testing.T) {
 	var gotOldest string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

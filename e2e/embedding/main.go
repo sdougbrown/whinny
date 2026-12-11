@@ -31,7 +31,6 @@ func (fixture) Events(context.Context) (<-chan transport.LinkEvent, error) {
 	close(events)
 	return events, nil
 }
-func (fixture) Post(context.Context, string, string, string) (string, error) { return "posted-1", nil }
 func (fixture) Replay(context.Context, string, int64, int) ([]transport.LinkEvent, error) {
 	return nil, nil
 }
