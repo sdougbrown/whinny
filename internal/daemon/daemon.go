@@ -162,6 +162,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	if d.cfg.Self.UserID == "" {
 		return fmt.Errorf("daemon: self.user_id is empty: transport did not resolve an identity")
 	}
+	log.Printf("daemon: connected to %s", cfg.Transport)
 	d.hist = newHistoryCache(d.link)
 	// A delete tombstone carries no body to evaluate, but its author is
 	// recorded so a later reply to the deleted message resolves; the
@@ -205,8 +206,6 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("daemon: connected to %s", cfg.Transport)
-
 	for {
 		select {
 		case <-ctx.Done():
