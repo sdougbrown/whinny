@@ -96,9 +96,10 @@ func (d *socketDeliverer) Deliver(ctx context.Context, agent string, env Envelop
 // FeedRecord is one feed-backend delivery: a JSON line on the daemon's
 // stdout, the poo feed contract's shape.
 type FeedRecord struct {
-	Text  string     `json:"text"`
-	From  string     `json:"from"`
-	Image *FeedImage `json:"image,omitempty"`
+	Text  string         `json:"text"`
+	From  string         `json:"from"`
+	Image *FeedImage     `json:"image,omitempty"`
+	Data  map[string]any `json:"data,omitempty"`
 }
 
 // FeedImage is a local file reference to a fetched image embed.
@@ -146,7 +147,7 @@ func (d *feedDeliverer) getDir() (string, error) {
 }
 
 func (d *feedDeliverer) Deliver(ctx context.Context, _ string, env Envelope) error {
-	rec := FeedRecord{Text: env.Text, From: env.From}
+	rec := FeedRecord{Text: env.Text, From: env.From, Data: env.Data}
 	if env.ImageURL != "" && d.fetch != nil {
 		if img, err := d.fetchImage(ctx, env.ImageURL); err != nil {
 			log.Printf("daemon: fetch image embed %s: %v", env.ImageURL, err)
