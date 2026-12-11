@@ -148,8 +148,6 @@ func PostHandler(d Deps) clicontract.HandleFunc {
 	}
 }
 
-const breakerTripThreshold = 5
-
 func (d Deps) send(ctx context.Context, st *store.Store, operation func() (error, bool)) error {
 	var operationErr error
 	denial, err := guard.Send(ctx, st, func() (int, error) {

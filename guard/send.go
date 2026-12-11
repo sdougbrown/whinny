@@ -9,6 +9,8 @@ import (
 	"github.com/sdougbrown/whinny/store"
 )
 
+const breakerTripThreshold = 5
+
 // Send runs an admitted send and maintains its persisted rate and breaker state.
 // The operation marks caller errors as skipCount; all other failures count.
 func Send(ctx context.Context, st State, perMinute func() (int, error), now func() time.Time, operation func() (error, bool)) (Denial, error) {
@@ -32,7 +34,7 @@ func Send(ctx context.Context, st State, perMinute func() (int, error), now func
 			log.Printf("whinny: post-failure count: %v", err)
 			return Denial{}, false
 		}
-		if n < 5 {
+		if n < breakerTripThreshold {
 			return Denial{}, false
 		}
 		reason := fmt.Sprintf("%d consecutive bad send outcomes", n)
