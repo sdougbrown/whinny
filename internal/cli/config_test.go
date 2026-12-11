@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/sdougbrown/whinny/transport/apron"
 )
 
 func envOf(m map[string]string) func(string) string {
@@ -35,12 +37,13 @@ func TestResolveConfig(t *testing.T) {
 		{"flags override env", full, "ws://flag/ws", "ftok", "ws://flag/ws", "ftok", ""},
 		{"whinny env wins", full, "", "", "ws://whinny:1/ws", "wtoken", ""},
 		{"apron env fallback", onlyApron, "", "", "ws://apron:2/ws", "atoken", ""},
-		{"url default", tokenOnly, "", "", DefaultURL, "wtoken", ""},
+		{"url default", tokenOnly, "", "", "ws://127.0.0.1:8070/ws", "wtoken", ""},
 		{"missing token", map[string]string{"WHINNY_URL": "ws://x/ws"}, "", "", "ws://x/ws", "", "no apron token"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ResolveConfig(tc.url, tc.token, envOf(tc.env))
+			d := Deps{Env: envOf(tc.env)}
+			got, err := d.transportSettings(apron.New(), testInvocation(map[string]string{"url": tc.url, "token": tc.token}), false)
 			if tc.wantErr != "" {
 				if err == nil {
 					t.Fatalf("ResolveConfig = %+v, want error containing %q", got, tc.wantErr)

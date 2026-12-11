@@ -32,10 +32,8 @@ type Deps struct {
 	Providers        map[string]transport.Provider
 	DefaultTransport string
 	// Client is a pre-connected room client (tests); when nil, the
-	// handler connects through Connect.
+	// handler opens the selected provider.
 	Client RoomClient
-	// Connect dials apron; production only.
-	Connect func(ctx context.Context, cfg Config) (RoomClient, error)
 	// Store is a pre-opened state store (tests); when nil, the handler
 	// opens one through OpenStore.
 	Store     *store.Store
@@ -73,17 +71,6 @@ func (d Deps) now() time.Time {
 func (d Deps) connect(ctx context.Context, inv clicontract.Invocation) (RoomClient, bool, error) {
 	if d.Client != nil {
 		return d.Client, false, nil
-	}
-	if d.Providers == nil && d.Connect != nil {
-		cfg, err := ResolveConfig(inv.Flags["url"], inv.Flags["token"], d.env())
-		if err != nil {
-			return nil, false, err
-		}
-		c, err := d.Connect(ctx, cfg)
-		if err != nil {
-			return nil, false, OperationalErrorf("connect to %s: %v", cfg.URL, err)
-		}
-		return c, true, nil
 	}
 	provider, name, err := d.selectTransport(d.env()("WHINNY_TRANSPORT"))
 	if err != nil {
@@ -166,7 +153,7 @@ func App(d Deps) *clicontract.App {
 		// every command.
 		HandlerOwnedSignals: true,
 		CommonFlags: []clicontract.Flag{
-			{Name: "url", Kind: clicontract.String, Usage: "apron endpoint (default $WHINNY_URL, $APRON_URL, " + DefaultURL + ")"},
+			{Name: "url", Kind: clicontract.String, Usage: "apron endpoint (default $WHINNY_URL, $APRON_URL, " + transport.DefaultApronURL + ")"},
 			{Name: "token", Kind: clicontract.String, Usage: "apron auth token (default $WHINNY_TOKEN, $APRON_TOKEN)"},
 		},
 		Commands: []*clicontract.Command{

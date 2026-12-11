@@ -9,7 +9,7 @@ import (
 	"github.com/sdougbrown/whinny/internal/transport"
 )
 
-const DefaultURL = "ws://127.0.0.1:8070/ws"
+const DefaultURL = transport.DefaultApronURL
 
 func New() transport.Provider {
 	return transport.Provider{

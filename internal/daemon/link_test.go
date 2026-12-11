@@ -328,7 +328,6 @@ func TestSlackTransportForcesAmbientOff(t *testing.T) {
 	cfg.Transport = TransportSlack
 	// The injected link bypasses the Slack connection, but the config
 	// must still pass backend validation.
-	cfg.BotToken, cfg.AppToken = "xoxb-test", "xapp-test"
 	cfg.Ambient = AmbientConfig{Endpoint: classifier.URL, MinSpacing: time.Minute, MaxPerHour: 2}
 	link, h := startLinkHarness(t, cfg, nil)
 	link.mu.Lock()

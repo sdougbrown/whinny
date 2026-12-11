@@ -41,16 +41,12 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 		var provider transport.Provider
 		var settings transport.Settings
 		cfg, err := resolveDaemonConfig(inv, d.env(), func(cfg *daemon.Config) error {
-			if d.Providers == nil {
-				return resolveStockDaemonTransport(cfg, inv, d.env())
-			}
 			var err error
 			provider, cfg.Transport, err = d.selectTransport(cfg.Transport)
 			if err != nil {
 				return err
 			}
 			settings, err = d.transportSettings(provider, inv, true)
-			cfg.URL, cfg.Token, cfg.BotToken, cfg.AppToken = settings.URL, settings.Token, settings.BotToken, settings.AppToken
 			return err
 		})
 		if err != nil {
@@ -203,12 +199,6 @@ type daemonAmbientJSON struct {
 // The config file path is --config, then $WHINNY_CONFIG, then
 // ~/.config/whinny/daemon.json (optional: a missing default file is not
 // an error; a missing explicit one is).
-func ResolveDaemonConfig(inv clicontract.Invocation, env func(string) string) (daemon.Config, error) {
-	return resolveDaemonConfig(inv, env, func(cfg *daemon.Config) error {
-		return resolveStockDaemonTransport(cfg, inv, env)
-	})
-}
-
 func resolveDaemonConfig(inv clicontract.Invocation, env func(string) string, resolve func(*daemon.Config) error) (daemon.Config, error) {
 	path := inv.Flags["config"]
 	if path == "" {
@@ -284,21 +274,6 @@ func resolveDaemonConfig(inv clicontract.Invocation, env func(string) string, re
 		return daemon.Config{}, UsageErrorf("daemon: %v", err)
 	}
 	return cfg, nil
-}
-
-func resolveStockDaemonTransport(cfg *daemon.Config, inv clicontract.Invocation, env func(string) string) error {
-	if cfg.Transport == "" {
-		cfg.Transport = daemon.TransportApron
-	}
-	if cfg.Transport != daemon.TransportSlack {
-		endpoint, err := ResolveConfig(inv.Flags["url"], inv.Flags["token"], env)
-		if err != nil {
-			return err
-		}
-		cfg.URL, cfg.Token = endpoint.URL, endpoint.Token
-	}
-	cfg.BotToken, cfg.AppToken = env("SLACK_BOT_TOKEN"), env("SLACK_APP_TOKEN")
-	return nil
 }
 
 // parseDaemonConfig decodes the JSON config file.

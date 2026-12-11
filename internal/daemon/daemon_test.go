@@ -813,7 +813,7 @@ func TestRunValidatesConfig(t *testing.T) {
 	}
 	// exec without ExecCmd: Run rejects the backend before it dials,
 	// so the error names the missing exec command (no server needed).
-	if err := Run(context.Background(), Config{URL: "ws://apron.test/ws", Token: "tok", Deliver: "exec", Self: wake.Self{UserID: "u9"}}, deps); err == nil || !strings.Contains(err.Error(), "exec command") {
+	if err := Run(context.Background(), Config{Deliver: "exec", Self: wake.Self{UserID: "u9"}}, deps); err == nil || !strings.Contains(err.Error(), "exec command") {
 		t.Errorf("exec without ExecCmd: Run = %v, want the ValidateBackend error naming the exec command", err)
 	}
 	if err := Run(context.Background(), baseCfg(), Deps{Deliver: newFakeDeliverer()}); err == nil {
@@ -834,10 +834,10 @@ func TestRunValidatesBackendBeforeConnect(t *testing.T) {
 	}
 	defer st.Close()
 	deps := Deps{Store: st, Deliver: newFakeDeliverer()}
-	if err := Run(context.Background(), Config{URL: "ws://apron.test/ws", Token: "tok", Deliver: "exec", Self: wake.Self{UserID: "u9"}}, deps); err == nil || !strings.Contains(err.Error(), "exec command") {
+	if err := Run(context.Background(), Config{Deliver: "exec", Self: wake.Self{UserID: "u9"}}, deps); err == nil || !strings.Contains(err.Error(), "exec command") {
 		t.Errorf("exec without ExecCmd: Run = %v, want the ValidateBackend error naming the exec command", err)
 	}
-	if err := Run(context.Background(), Config{URL: "ws://apron.test/ws", Token: "tok", Deliver: "socket", Self: wake.Self{UserID: "u9"}}, deps); err == nil || !strings.Contains(err.Error(), "socket URL") {
+	if err := Run(context.Background(), Config{Deliver: "socket", Self: wake.Self{UserID: "u9"}}, deps); err == nil || !strings.Contains(err.Error(), "socket URL") {
 		t.Errorf("socket without SocketURL: Run = %v, want the ValidateBackend error naming the socket URL", err)
 	}
 }
@@ -1413,7 +1413,6 @@ func TestSlackSelfIDMismatchWins(t *testing.T) {
 
 	cfg := baseCfg()
 	cfg.Transport = TransportSlack
-	cfg.BotToken, cfg.AppToken = "xoxb-test", "xapp-test"
 	// A stale configured self id must not bypass the firebreak: the
 	// resolved Slack identity wins.
 	cfg.Self.UserID = "stale-self"
@@ -1436,7 +1435,7 @@ func TestSlackSelfIDMismatchWins(t *testing.T) {
 			Now:     h.clock.Now,
 			Ticker:  func(time.Duration) Ticker { return h.ticker },
 			Wait:    func(time.Duration) {},
-			Open:    slacklink.OpenTransport, Settings: transport.Settings{BotToken: cfg.BotToken, AppToken: cfg.AppToken, SlackBaseURL: api.URL + "/api", Listen: true},
+			Open:    slacklink.OpenTransport, Settings: transport.Settings{BotToken: "xoxb-test", AppToken: "xapp-test", SlackBaseURL: api.URL + "/api", Listen: true},
 		})
 	}()
 

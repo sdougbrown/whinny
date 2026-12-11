@@ -397,10 +397,11 @@ func TestPostRefundsRateTokenWhenConnectFails(t *testing.T) {
 			}
 			return ""
 		},
-		Now: func() time.Time { return time.Unix(2_000_000, 0) },
-		Connect: func(ctx context.Context, cfg Config) (RoomClient, error) {
+		Now:              func() time.Time { return time.Unix(2_000_000, 0) },
+		DefaultTransport: "fixture",
+		Providers: map[string]transport.Provider{"fixture": {Open: func(ctx context.Context, settings transport.Settings) (transport.Transport, error) {
 			return nil, errors.New("connect failed")
-		},
+		}}},
 	}
 	_, err = PostHandler(d)(context.Background(),
 		inv("post", []string{"hello"}, map[string]string{"room": "r1"}, nil), io.Discard)

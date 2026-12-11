@@ -8,43 +8,6 @@ import (
 	"github.com/sdougbrown/whinny/internal/store"
 )
 
-// DefaultURL is the apron endpoint when neither flag nor env names one.
-const DefaultURL = "ws://127.0.0.1:8070/ws"
-
-// Config is the resolved apron endpoint and token.
-type Config struct {
-	URL   string
-	Token string
-}
-
-// ResolveConfig resolves the apron endpoint and token. Precedence: the
-// --url/--token flags, then WHINNY_URL/APRON_URL (url) and
-// WHINNY_TOKEN/APRON_TOKEN (token). The url falls back to DefaultURL;
-// a missing token is a usage error the caller can fix.
-func ResolveConfig(urlFlag, tokenFlag string, env func(string) string) (Config, error) {
-	url := urlFlag
-	if url == "" {
-		url = env("WHINNY_URL")
-	}
-	if url == "" {
-		url = env("APRON_URL")
-	}
-	if url == "" {
-		url = DefaultURL
-	}
-	token := tokenFlag
-	if token == "" {
-		token = env("WHINNY_TOKEN")
-	}
-	if token == "" {
-		token = env("APRON_TOKEN")
-	}
-	if token == "" {
-		return Config{}, UsageErrorf("no apron token: set WHINNY_TOKEN (or APRON_TOKEN) or pass --token")
-	}
-	return Config{URL: url, Token: token}, nil
-}
-
 // StorePath resolves the state database path: $WHINNY_DB, or
 // ~/.local/share/whinny/state.db.
 func StorePath(env func(string) string) (string, error) {

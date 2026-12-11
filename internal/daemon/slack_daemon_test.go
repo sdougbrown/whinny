@@ -106,8 +106,6 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 	cfg := Config{
 		Agent:     "squire",
 		Transport: TransportSlack,
-		BotToken:  "xoxb-test",
-		AppToken:  "xapp-test",
 		Self:      wake.Self{}, // empty: the daemon must resolve it
 		Owner:     "U1",
 		Peers:     wake.Peers{"U1": {Name: "Named Owner"}},
@@ -132,7 +130,7 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 			Now:     clock.Now,
 			Ticker:  func(time.Duration) Ticker { return ticker },
 			Wait:    func(time.Duration) {},
-			Open:    slacklink.OpenTransport, Settings: transport.Settings{BotToken: cfg.BotToken, AppToken: cfg.AppToken, SlackBaseURL: api.URL, Listen: true},
+			Open:    slacklink.OpenTransport, Settings: transport.Settings{BotToken: "xoxb-test", AppToken: "xapp-test", SlackBaseURL: api.URL, Listen: true},
 		})
 	}()
 
@@ -215,7 +213,7 @@ func TestSlackReplyObserver(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- Run(ctx, Config{Agent: "events", Mode: ModeShared, Transport: TransportSlack,
-			BotToken: "xoxb-test", AppToken: "xapp-test", ExecCmd: []string{"true"},
+			ExecCmd: []string{"true"},
 			// Self is left empty so the daemon resolves it from the fake
 			// auth.test ("U9"); Peers names one peer bot the firebreak
 			// must skip.

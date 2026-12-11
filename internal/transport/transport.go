@@ -2,6 +2,8 @@ package transport
 
 import "context"
 
+const DefaultApronURL = "ws://127.0.0.1:8070/ws"
+
 type Rooms interface {
 	PostMessage(context.Context, PostParams) (PostResult, error)
 	History(context.Context, HistoryParams) (HistoryResult, error)

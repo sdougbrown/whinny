@@ -57,15 +57,8 @@ const (
 
 // Config is the daemon's resolved configuration.
 type Config struct {
-	// URL and Token are the apron endpoint and auth token.
-	URL, Token string
-	// Transport selects the room transport: "apron" (default) or
-	// "slack". Slack reads BotToken/AppToken; the CLI resolves the
-	// same vocabulary from $WHINNY_TRANSPORT.
+	// Transport selects the room transport.
 	Transport string
-	// BotToken and AppToken are the Slack bot token (xoxb-) and
-	// app-level token (xapp-) for the slack transport.
-	BotToken, AppToken string
 	// DBPath is the state database path (informational: the store is
 	// injected through Deps).
 	DBPath string
@@ -182,15 +175,10 @@ func (c Config) Validate() error {
 }
 
 // ValidateBackend rejects the backend/endpoint combinations no backend
-// can serve, and a slack transport missing either token. Run calls it
+// can serve. Run calls it
 // before it connects, so a misconfigured backend is rejected before the
 // first wake can panic the deliverer.
 func (c Config) ValidateBackend() error {
-	if c.Transport == TransportSlack {
-		if c.BotToken == "" || c.AppToken == "" {
-			return fmt.Errorf("transport %q needs both SLACK_BOT_TOKEN and SLACK_APP_TOKEN", c.Transport)
-		}
-	}
 	switch c.Deliver {
 	case DeliverExec, DeliverResume:
 		if len(c.ExecCmd) == 0 {
