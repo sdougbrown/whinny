@@ -39,7 +39,17 @@ func (fixture) Rooms(context.Context) ([]transport.RoomRef, error) {
 }
 
 func main() {
-	app, err := whinny.New(whinny.Config{Name: "fixture", DefaultTransport: "fixture", Transports: map[string]transport.Provider{"fixture": {ToolEnv: []string{"WHINNY_FIXTURE_TOKEN"}, Open: func(context.Context, transport.Settings) (transport.Transport, error) { return fixture{}, nil }}}})
+	provider := transport.Provider{
+		ToolEnv: []string{"WHINNY_FIXTURE_TOKEN"},
+		Resolve: func(in transport.Inputs) (transport.Settings, error) {
+			if in.Env("WHINNY_FIXTURE_TOKEN") != "fixture-token" {
+				return transport.Settings{}, fmt.Errorf("fixture token missing")
+			}
+			return transport.Settings{}, nil
+		},
+		Open: func(context.Context, transport.Settings) (transport.Transport, error) { return fixture{}, nil },
+	}
+	app, err := whinny.New(whinny.Config{Name: "fixture", Transports: map[string]transport.Provider{"fixture": provider}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

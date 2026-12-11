@@ -1,6 +1,9 @@
 package transport
 
-import "context"
+import (
+	"context"
+	"github.com/sdougbrown/cli-contract"
+)
 
 const DefaultApronURL = "ws://127.0.0.1:8070/ws"
 
@@ -49,8 +52,9 @@ type Inputs struct {
 
 // Provider resolves host settings and opens the selected transport.
 type Provider struct {
-	Resolve func(Inputs) (Settings, error)
-	Open    Open
-	Images  func(Settings) (ImageFetcher, error)
-	ToolEnv []string
+	Resolve       func(Inputs) (Settings, error)
+	Open          Open
+	Images        func(Settings) (ImageFetcher, error)
+	ToolEnv       []string
+	OperatorFlags []clicontract.Flag
 }

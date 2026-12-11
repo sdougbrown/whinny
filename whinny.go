@@ -54,15 +54,20 @@ func New(cfg Config) (*App, error) {
 			return nil, fmt.Errorf("invalid transport %q: name and opener required", name)
 		}
 		provider.ToolEnv = append([]string(nil), provider.ToolEnv...)
+		provider.OperatorFlags = append([]clicontract.Flag(nil), provider.OperatorFlags...)
 		providers[name] = provider
 	}
 	env := cfg.Env
 	if env == nil {
 		env = os.Getenv
 	}
-	return &App{deps: cli.Deps{Name: cfg.Name, Version: cfg.Version, Env: env, Providers: providers, DefaultTransport: cfg.DefaultTransport,
+	deps := cli.Deps{Name: cfg.Name, Version: cfg.Version, Env: env, Providers: providers, DefaultTransport: cfg.DefaultTransport,
 		OpenStore: func() (*store.Store, error) { return cli.OpenStore(env) },
-	}}, nil
+	}
+	if err := cli.ValidateComposition(deps); err != nil {
+		return nil, err
+	}
+	return &App{deps: deps}, nil
 }
 
 // Run runs one invocation of the composed CLI.

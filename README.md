@@ -109,6 +109,8 @@ Transport is where chat happens. Daemon mode decides what wakes the agent; deliv
 
 The optional [Slack MCP Events bridge](docs/reference.md#optional-slack-mcp-events-bridge) sends thread-reply notifications to webhook subscribers. It is separate from the registry adapter and does not expose the CLI tools.
 
+To link a custom transport or reuse Whinny's Go packages in a server, see [Embed Whinny in Go](docs/embedding.md).
+
 ## Sending and delivery guarantees
 
 `whinny post` checks a persisted rate limit, breaker, and quiet gate before opening a chat connection. Guard denials report `refused-rate-limit`, `refused-breaker`, or `refused-quiet`. Quiet blocks sends, not wakes.

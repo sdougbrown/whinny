@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny"
 	"github.com/sdougbrown/whinny/guard"
 	"github.com/sdougbrown/whinny/store"
@@ -64,6 +65,34 @@ func TestMultipleProvidersRequireAnExplicitDefault(t *testing.T) {
 	}
 }
 
+func TestNewRejectsConflictingProviderFlags(t *testing.T) {
+	provider := func(flag string) transport.Provider {
+		return transport.Provider{
+			OperatorFlags: []clicontract.Flag{{Name: flag, Kind: clicontract.String, Usage: "fixture operator setting"}},
+			Open: func(context.Context, transport.Settings) (transport.Transport, error) {
+				t.Fatal("New should not open a transport")
+				return nil, nil
+			},
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		flag string
+	}{
+		{"provider flag", "url"},
+		{"command flag", "room"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := whinny.New(whinny.Config{DefaultTransport: "first", Transports: map[string]transport.Provider{
+				"first": provider("url"), "second": provider(tc.flag),
+			}})
+			if err == nil || !strings.Contains(err.Error(), `transport "second"`) || !strings.Contains(err.Error(), tc.flag) {
+				t.Fatalf("New = %v, want the conflicting transport and flag %q", err, tc.flag)
+			}
+		})
+	}
+}
+
 func TestEmbeddedBinary(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fixture")
@@ -88,7 +117,7 @@ func TestEmbeddedBinary(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
-		cmd.Env = append(os.Environ(), "WHINNY_DB="+filepath.Join(dir, "state.db"), "WHINNY_TRANSPORT=fixture", "WHINNY_CONFIG="+filepath.Join(dir, "daemon.json"))
+		cmd.Env = append(os.Environ(), "WHINNY_DB="+filepath.Join(dir, "state.db"), "WHINNY_TRANSPORT=fixture", "WHINNY_CONFIG="+filepath.Join(dir, "daemon.json"), "WHINNY_FIXTURE_TOKEN=fixture-token")
 		out, err := cmd.Output()
 		if err != nil {
 			if exit, ok := err.(*exec.ExitError); ok {

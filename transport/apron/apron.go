@@ -4,6 +4,7 @@ package apron
 import (
 	"fmt"
 
+	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/apronlink"
 	"github.com/sdougbrown/whinny/internal/providerimage"
 	"github.com/sdougbrown/whinny/internal/transport"
@@ -15,6 +16,10 @@ func New() transport.Provider {
 	return transport.Provider{
 		Open:    apronlink.OpenTransport,
 		ToolEnv: []string{"WHINNY_URL", "WHINNY_TOKEN", "APRON_URL", "APRON_TOKEN"},
+		OperatorFlags: []clicontract.Flag{
+			{Name: "url", Kind: clicontract.String, Usage: "apron endpoint (default $WHINNY_URL, $APRON_URL, " + DefaultURL + ")"},
+			{Name: "token", Kind: clicontract.String, Usage: "apron auth token (default $WHINNY_TOKEN, $APRON_TOKEN)"},
+		},
 		Resolve: func(in transport.Inputs) (transport.Settings, error) {
 			first := func(values ...string) string {
 				for _, value := range values {

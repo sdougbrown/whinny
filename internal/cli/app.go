@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/sdougbrown/cli-contract"
@@ -156,10 +158,6 @@ func App(d Deps) *clicontract.App {
 		// can exit 0 on shutdown; the library stays out of the way for
 		// every command.
 		HandlerOwnedSignals: true,
-		CommonFlags: []clicontract.Flag{
-			{Name: "url", Kind: clicontract.String, Usage: "apron endpoint (default $WHINNY_URL, $APRON_URL, " + transport.DefaultApronURL + ")"},
-			{Name: "token", Kind: clicontract.String, Usage: "apron auth token (default $WHINNY_TOKEN, $APRON_TOKEN)"},
-		},
 		Commands: []*clicontract.Command{
 			{
 				Name:        "post",
@@ -318,7 +316,7 @@ func App(d Deps) *clicontract.App {
 					{Name: "shared", Kind: clicontract.Bool, Usage: "expose watch callback registration for trusted shared-mode callers"},
 				},
 				Raw: func(ctx context.Context, inv clicontract.Invocation, stdout io.Writer) error {
-					return writeManifest(stdout, self, inv.Bools["shared"])
+					return writeManifest(stdout, self, d.Providers, inv.Bools["shared"])
 				},
 				Output: clicontract.Output{Mode: clicontract.OutputRaw, SuccessExitCodes: []int{0}},
 			},
@@ -333,5 +331,31 @@ func App(d Deps) *clicontract.App {
 			},
 		},
 	}
+	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
+		self.CommonFlags = append(self.CommonFlags, d.Providers[name].OperatorFlags...)
+	}
 	return self
+}
+
+func ValidateComposition(d Deps) error {
+	app := App(d)
+	err := clicontract.Validate(app)
+	if err == nil {
+		return nil
+	}
+	flags := app.CommonFlags
+	app.CommonFlags = nil
+	if baseErr := clicontract.Validate(app); baseErr != nil {
+		return baseErr
+	}
+	// Replay the merge in order to identify which provider introduced the error.
+	count := 0
+	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
+		count += len(d.Providers[name].OperatorFlags)
+		app.CommonFlags = flags[:count]
+		if flagErr := clicontract.Validate(app); flagErr != nil {
+			return fmt.Errorf("transport %q operator flags: %w", name, flagErr)
+		}
+	}
+	return err
 }
