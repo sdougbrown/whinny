@@ -386,10 +386,16 @@ func TestDaemonHandlerWiring(t *testing.T) {
 }
 
 func TestDaemonMCPEventsEndpoint(t *testing.T) {
-	const buildVersion = "1.2.3-test"
+	const stockVersion = "1.2.3-test"
 	previousVersion := Version
 	t.Cleanup(func() { Version = previousVersion })
-	Version = buildVersion
+	Version = stockVersion
+	t.Run("stock version", func(t *testing.T) { testDaemonMCPEventsEndpoint(t, "", stockVersion) })
+	t.Run("embedded version", func(t *testing.T) { testDaemonMCPEventsEndpoint(t, "2.3.4-embedded", "2.3.4-embedded") })
+}
+
+func testDaemonMCPEventsEndpoint(t *testing.T, override, wantVersion string) {
+	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "state.db"))
 	if err != nil {
@@ -417,7 +423,7 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 		"WHINNY_MCP_LISTEN": addr,
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
-	d := Deps{Store: st, Env: func(k string) string { return env[k] }, DefaultTransport: "apron", Providers: map[string]transport.Provider{"slack": slack.New()},
+	d := Deps{Version: override, Store: st, Env: func(k string) string { return env[k] }, DefaultTransport: "apron", Providers: map[string]transport.Provider{"slack": slack.New()},
 		RunDaemon: func(ctx context.Context, cfg daemon.Config, deps daemon.Deps) error {
 			if cfg.Transport != daemon.TransportSlack || deps.ObserveReply == nil {
 				t.Fatal("Slack reply observer was not wired")
@@ -466,8 +472,8 @@ func TestDaemonMCPEventsEndpoint(t *testing.T) {
 							t.Fatalf("discovery response: %s", body)
 						}
 					case "initialize":
-						if rpc.Result.ServerInfo.Version != buildVersion {
-							t.Fatalf("server version = %q, want %q", rpc.Result.ServerInfo.Version, buildVersion)
+						if rpc.Result.ServerInfo.Version != wantVersion {
+							t.Fatalf("server version = %q, want %q", rpc.Result.ServerInfo.Version, wantVersion)
 						}
 					}
 				}

@@ -134,18 +134,22 @@ func (d Deps) storeOwned() (*store.Store, bool, error) {
 	return st, true, nil
 }
 
+func (d Deps) version() string {
+	if d.Version == "" {
+		return Version
+	}
+	return d.Version
+}
+
 // App builds the declared whinny CLI.
 func App(d Deps) *clicontract.App {
 	if d.Name == "" {
 		d.Name = Name
 	}
-	if d.Version == "" {
-		d.Version = Version
-	}
 	var self *clicontract.App
 	self = &clicontract.App{
 		Name:        d.Name,
-		Version:     d.Version,
+		Version:     d.version(),
 		RootShort:   "connect agents to chat rooms",
 		ErrorPrefix: d.Name,
 		// The daemon command installs its own SIGINT/SIGTERM wiring so it

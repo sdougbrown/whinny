@@ -99,7 +99,7 @@ func DaemonHandler(d Deps) clicontract.RawFunc {
 			if err != nil || (host != "127.0.0.1" && host != "::1") {
 				return UsageErrorf("WHINNY_MCP_LISTEN must be a loopback address and port")
 			}
-			bridge, err := mcpevents.Open(path, state, Version)
+			bridge, err := mcpevents.Open(path, state, d.version())
 			if err != nil {
 				return UsageErrorf("open MCP Events bridge: %v", err)
 			}
