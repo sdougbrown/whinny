@@ -114,7 +114,6 @@ func (c *Client) ConversationsListAll(ctx context.Context, types []string) ([]Ch
 type AuthResult struct {
 	UserID string
 	BotID  string
-	TeamID string
 }
 
 // AuthTest authenticates the token and returns the caller's identity:
@@ -123,12 +122,11 @@ func (c *Client) AuthTest(ctx context.Context) (AuthResult, error) {
 	var out struct {
 		UserID string `json:"user_id"`
 		BotID  string `json:"bot_id"`
-		TeamID string `json:"team_id"`
 	}
 	if err := c.call(ctx, "auth.test", map[string]string{}, &out); err != nil {
 		return AuthResult{}, err
 	}
-	return AuthResult{UserID: out.UserID, BotID: out.BotID, TeamID: out.TeamID}, nil
+	return AuthResult{UserID: out.UserID, BotID: out.BotID}, nil
 }
 
 // ConnectionsOpen opens a Socket Mode connection via

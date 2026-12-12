@@ -27,7 +27,6 @@ type SlackClient struct {
 	selfMu     sync.Mutex
 	selfUserID string
 	selfBotID  string
-	teamID     string
 }
 
 // NewSlackClient wraps a Slack Web API client as a RoomClient.
@@ -166,6 +165,6 @@ func (c *SlackClient) resolveSelf(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.selfUserID, c.selfBotID, c.teamID = res.UserID, res.BotID, res.TeamID
+	c.selfUserID, c.selfBotID = res.UserID, res.BotID
 	return nil
 }

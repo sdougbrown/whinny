@@ -90,16 +90,8 @@ func reactionWriteError(err error, changed bool) error {
 	return reactionError(err)
 }
 
-func (c *SlackClient) EmojiCatalogKey(ctx context.Context) (string, error) {
-	if err := c.resolveSelf(ctx); err != nil {
-		return "", err
-	}
-	c.selfMu.Lock()
-	defer c.selfMu.Unlock()
-	if c.teamID == "" {
-		return "", fmt.Errorf("slack auth.test returned no team_id")
-	}
-	return "slack:" + c.teamID, nil
+func (c *SlackClient) EmojiCatalogKey() string {
+	return c.api.EmojiCatalogKey()
 }
 
 func (c *SlackClient) EmojiCatalog(ctx context.Context) (map[string]transport.EmojiEntry, error) {

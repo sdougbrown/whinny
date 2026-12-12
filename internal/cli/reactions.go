@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -171,20 +172,15 @@ func (d Deps) emojiCatalog(ctx context.Context, client RoomClient) (map[string]t
 	if !ok {
 		return nil, nil
 	}
-	scoped, ok := client.(interface {
-		EmojiCatalogKey(context.Context) (string, error)
-	})
+	scoped, ok := client.(interface{ EmojiCatalogKey() string })
 	if !ok {
 		return catalog.EmojiCatalog(ctx)
 	}
-	key, err := scoped.EmojiCatalogKey(ctx)
-	if err != nil {
-		return nil, err
-	}
-	key = "emoji_catalog:" + key
+	key := "emoji_catalog:" + scoped.EmojiCatalogKey()
 	st, owned, err := d.storeOwned()
 	if err != nil {
-		return nil, err
+		log.Printf("whinny: open emoji cache: %v", err)
+		return catalog.EmojiCatalog(ctx)
 	}
 	if owned {
 		defer st.Close()
@@ -195,7 +191,8 @@ func (d Deps) emojiCatalog(ctx context.Context, client RoomClient) (map[string]t
 	}
 	raw, err := st.GetMeta(ctx, key)
 	if err != nil {
-		return nil, err
+		log.Printf("whinny: read emoji cache: %v", err)
+		return catalog.EmojiCatalog(ctx)
 	}
 	now := d.now()
 	if raw != "" && json.Unmarshal([]byte(raw), &cached) == nil && !cached.Fetched.After(now) && now.Sub(cached.Fetched) < emojiCatalogTTL {
@@ -207,10 +204,13 @@ func (d Deps) emojiCatalog(ctx context.Context, client RoomClient) (map[string]t
 	}
 	cached.Fetched, cached.Emoji = now, emoji
 	encoded, err := json.Marshal(cached)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		err = st.SetMeta(ctx, key, string(encoded))
 	}
-	return emoji, st.SetMeta(ctx, key, string(encoded))
+	if err != nil {
+		log.Printf("whinny: write emoji cache: %v", err)
+	}
+	return emoji, nil
 }
 
 func supportsReactions(client RoomClient) bool {

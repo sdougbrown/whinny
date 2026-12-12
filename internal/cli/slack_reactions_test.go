@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sdougbrown/whinny/internal/slack"
+	"github.com/sdougbrown/whinny/internal/store"
 )
 
 func TestSlackReactionsCLI(t *testing.T) {
@@ -103,14 +105,12 @@ func TestSlackReactionsCLI(t *testing.T) {
 	}
 }
 
-func TestSlackEmojiSearchCachesByWorkspace(t *testing.T) {
+func TestSlackEmojiSearchUsesLocalCache(t *testing.T) {
 	var listCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		team := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/auth.test":
-			fmt.Fprintf(w, `{"ok":true,"user_id":"Ubot","team_id":%q}`, team)
 		case "/emoji.list":
 			if r.Method != "GET" {
 				t.Errorf("emoji.list method = %s, want GET", r.Method)
@@ -155,4 +155,7 @@ func TestSlackEmojiSearchCachesByWorkspace(t *testing.T) {
 	search("T2", "party", "party_T2_2", "party_alias_T2")
 	now = now.Add(25 * time.Hour)
 	search("T1", "party", "party_T1_3", "party_alias_T1")
+	d.Store = nil
+	d.OpenStore = func() (*store.Store, error) { return nil, errors.New("state store unavailable") }
+	search("T1", "party", "party_T1_4", "party_alias_T1")
 }

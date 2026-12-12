@@ -2,6 +2,7 @@ package slack
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/url"
 )
@@ -32,6 +33,11 @@ func (c *Client) AddReaction(ctx context.Context, channel, ts, name string) erro
 
 func (c *Client) RemoveReaction(ctx context.Context, channel, ts, name string) error {
 	return c.call(ctx, "reactions.remove", map[string]string{"channel": channel, "timestamp": ts, "name": name}, nil)
+}
+
+func (c *Client) EmojiCatalogKey() string {
+	digest := sha256.Sum256([]byte(c.baseURL + "\x00" + c.token))
+	return fmt.Sprintf("slack:%x", digest)
 }
 
 func (c *Client) EmojiList(ctx context.Context) (map[string]string, error) {
