@@ -26,6 +26,10 @@ type Reactions interface {
 	SetReactions(context.Context, string, []string) error
 }
 
+type RoomReactions interface {
+	SetRoomReactions(ctx context.Context, roomID, messageID string, emojis []string) error
+}
+
 type Transport interface {
 	Rooms
 	Link

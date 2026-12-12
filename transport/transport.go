@@ -23,6 +23,7 @@ type (
 	Joiner             = t.Joiner
 	ThreadCreator      = t.ThreadCreator
 	Reactions          = t.Reactions
+	RoomReactions      = t.RoomReactions
 	Room               = t.Room
 	Body               = t.Body
 	From               = t.From

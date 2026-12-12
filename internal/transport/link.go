@@ -34,12 +34,16 @@ type Link interface {
 // microseconds); the daemon stores it as the room cursor for dedupe
 // and catch-up.
 type LinkEvent struct {
-	Kind     string
-	RoomID   string
-	Msg      wake.Msg
-	Cursor   int64
-	FromBot  bool
-	LiveEdit bool
+	Kind   string
+	RoomID string
+	Msg    wake.Msg
+	Cursor int64
+	// EventID identifies live events outside the room cursor domain.
+	EventID string
+	// ReactionAuthorID is the reacted-to message's author, when supplied.
+	ReactionAuthorID string
+	FromBot          bool
+	LiveEdit         bool
 	// ImageURL is the first image attachment's URL, "" when none.
 	ImageURL string
 	// Rec is the full reaction-set record on a KindReaction event.

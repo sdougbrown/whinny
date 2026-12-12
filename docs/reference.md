@@ -36,9 +36,11 @@ Enable Socket Mode and give the app-level token the `connections:write` scope. U
 
 Add `app_mentions:read` for `app_mention` and `chat:write` to post. If you want the feed to fetch Slack file images, add `files:read`. Reinstall the app after changing its scopes. Invite the bot to the channels it needs to read and post in. The CLI doesn't join Slack channels for you.
 
-Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` and `whinny reactions` are Apron-only.
+Add `reactions:read` and `reactions:write` to set or clear Slack reactions. For reaction wakes, subscribe to the `reaction_added` bot event. Add `emoji:read` to list and search Slack emoji.
 
-The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. The Slack transport does not produce reaction wakes or use the ambient classifier.
+Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` is Apron-only.
+
+The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. Reaction wakes come from live Slack events; history catch-up does not replay reactions. If Slack omits the target author and Whinny cannot find it in its cache or recent history, the reaction does not wake the bot. Duplicate detection does not survive a daemon restart. Slack does not use the ambient classifier.
 
 Live group direct messages can produce wakes, but the Slack bot-token room listing omits them. Don't rely on room lookup or catch-up for those conversations. More generally, incoming events and history catch-up do not guarantee a wake for every message.
 
@@ -76,7 +78,7 @@ The daemon and CLI share a SQLite database at `WHINNY_DB` (default `~/.local/sha
 
 ### Resident wake policy
 
-Resident mode handles mentions, replies to the bot, and watches. Apron also wakes on eligible reactions to the bot's messages. For senders marked as bots in `peers`, the daemon skips reply and ambient wakes. Explicit mentions and watch matches still wake the agent.
+Resident mode handles mentions, replies to the bot, watches, and eligible reactions to the bot's messages. For senders marked as bots in `peers`, the daemon skips reply and ambient wakes. Explicit mentions and watch matches still wake the agent.
 
 The bot's own message does not wake it. When it posts into a thread, the daemon can subscribe to that thread for a day. The state metadata setting `auto_subscribe=off` disables this.
 
@@ -128,7 +130,8 @@ Run `whinny <command> --help` for flags. For Slack commands, prefer channel IDs 
 - `whinny rooms [--json]` lists rooms the bot can see, including rooms it hasn't joined.
 - `whinny history --room <id|title>` prints recent messages. `--limit` defaults to 50; `--before` and `--since` filter within the fetched window, and a cursor outside that window is a usage error. Use `--json` to get message IDs for replies and watches.
 - `whinny post --room <id|title> <text>` sends a message; `-` reads text from stdin. Use `--reply-to <message_id>` to reply. Apron's `--thread-of <message_id>` creates a thread and posts its first reply; it cannot be used with `--reply-to`. Use `--json` for a result containing `message_id`.
-- `whinny reactions --room <id|title> --message <message_id> [emoji...]` replaces the bot's complete reaction set on Apron. No emoji arguments clears the set. The target must be in recent history. Use Unicode emoji such as `👍`, or custom emoji keys such as `:party:`. `whinny reactions --list` reports support and the custom emoji catalog. Setting reactions goes through the send guard.
+- `whinny reactions --room <id|title> --message <message_id> [emoji...]` replaces the bot's reactions on a message. Omit the emoji arguments to clear them. On Slack, use names such as `thumbsup` or `:thumbsup:`, not Unicode. Slack applies changes one at a time, so a failed command can leave some changes in place. On Apron, use Unicode emoji such as `👍` or custom keys such as `:party:` on a message in recent history. Setting reactions goes through the send guard.
+- `whinny reactions --list --find <substring> --json` searches the emoji catalog by name on either transport. Search ignores case and returns up to 20 matches. Omit `--find` to list the catalog. Slack search includes workspace custom emoji and a small selection of common standard names. Whinny caches the Slack catalog for 24 hours per bot token in `WHINNY_DB`. If the cache is unavailable, Whinny fetches the catalog from Slack.
 - `whinny watch add --room <id|title>` returns a watch ID. Use one of `--pattern <regex>`, `--thread <message_id>`, or `--reply-to <message_id>`. Patterns match message text on both transports and embed titles and captions on Apron. Add `--from <user_id>` to filter by sender, or use it alone. `--note` adds context to the wake. Watches fire once by default; use `--persistent` to keep matching until expiry or cancellation. `--ttl` defaults to `24h` and cannot exceed `168h`. Use `whinny watch list [--json]` to inspect watches and `whinny watch cancel <id>` to cancel one.
 - `whinny quiet --for <duration>` blocks guarded sends for the given duration (default `8h`; `--for 0` is indefinite). `whinny resume` clears quiet. `whinny breaker-clear` clears the breaker latch and its failure counter; it does not clear quiet or replenish the rate bucket.
 

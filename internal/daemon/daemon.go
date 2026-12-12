@@ -56,19 +56,21 @@ type Deps struct {
 // daemon is the run-loop state: one connected link, one store, one
 // deliverer.
 type daemon struct {
-	cfg           Config
-	store         *store.Store
-	link          Link
-	dlv           Deliverer
-	observeReply  func(LinkEvent)
-	observed      map[[2]string]bool
-	observedOrder [][2]string
-	now           func() time.Time
-	clock         wake.Clock
-	gate          *wake.AmbientGate
-	class         wake.Classifier
-	hist          *historyCache
-	wait          func(time.Duration)
+	cfg                Config
+	store              *store.Store
+	link               Link
+	dlv                Deliverer
+	observeReply       func(LinkEvent)
+	observed           map[[2]string]bool
+	observedOrder      [][2]string
+	reactionEvents     map[string]struct{}
+	reactionEventOrder []string
+	now                func() time.Time
+	clock              wake.Clock
+	gate               *wake.AmbientGate
+	class              wake.Classifier
+	hist               *historyCache
+	wait               func(time.Duration)
 	// procMu serializes record handling between the live loop and the
 	// reconnect catch-up goroutine: the cursor dedupe is check-then-act
 	// (GetCursor then SetCursor, with no store-side lock spanning both),
@@ -390,16 +392,11 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 	return nil, d.handleResidentLocked(ctx, m, ev.ImageURL, ev.FromBot, author, authorOK, authorErr)
 }
 
-// handleReaction evaluates one reaction-set event (apron §4.7): a
-// reaction by someone who is neither the bot nor a peer bot, on one of
-// the bot's own messages, wakes the agent (kind=reaction). The event
-// runs on the main loop like a message event, so the room cursor's
-// writes stay in log order; the reacted-to message's author resolves
-// through the reply-author cache (a streamed message is already there;
-// a miss falls back to one bounded History call) outside procMu, like
-// the reply path's lookup. The push carries no body to evaluate —
-// watches never match reactions — so this path is resident-only:
-// shared mode evaluates watches, and none match a reaction.
+// handleReaction wakes for a human reaction on the bot's own message.
+// Events with an ID use bounded in-memory dedupe independent of the
+// message cursor; other events use the transport's room cursor. The
+// target author comes from the event or the reply-author cache. Watches
+// never match reactions, so this path is resident-only.
 func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 	if d.cfg.Mode == ModeShared || ev.Rec == nil {
 		return
@@ -418,41 +415,56 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 	if len(sets) == 0 {
 		return
 	}
-	// The cursor pre-check runs before the author lookup (a network
-	// History call on a cache miss): without it, a duplicate — or a
-	// reaction the firebreak filters away, which never advances the
-	// cursor — would replay the lookup on the live loop. The cursor
-	// only moves forward, so an event at or below the cursor now is
-	// one then; the authoritative check-then-act runs under procMu
-	// below, matching the message path.
-	cursor, err := d.store.GetCursor(ctx, ev.RoomID)
-	if err != nil {
-		log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
-	} else if ev.Cursor <= cursor {
-		return
+	// Check for duplicates before a possible network author lookup.
+	if ev.EventID != "" {
+		d.procMu.Lock()
+		_, seen := d.reactionEvents[ev.EventID]
+		d.procMu.Unlock()
+		if seen {
+			return
+		}
+	} else {
+		cursor, err := d.store.GetCursor(ctx, ev.RoomID)
+		if err != nil {
+			log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
+		} else if ev.Cursor <= cursor {
+			return
+		}
 	}
-	author, ok, err := d.lookupAuthor(ctx, ev.RoomID, ev.Rec.MessageID)
-	if err != nil || !ok || author != d.cfg.Self.UserID {
+	author := ev.ReactionAuthorID
+	if author == "" {
+		var ok bool
+		var err error
+		author, ok, err = d.lookupAuthor(ctx, ev.RoomID, ev.Rec.MessageID)
+		if err != nil || !ok {
+			return
+		}
+	}
+	if author != d.cfg.Self.UserID {
 		return
 	}
 	// The envelope carries only the sets that passed the firebreak, so
 	// the wake never names the bot's own (or a peer's) set.
 	rec := *ev.Rec
 	rec.Reactions = sets
-	// The critical section re-checks the cursor and advances it before
-	// the enqueue, so a concurrent wake cannot slip the same reaction
-	// past the dedupe line between the pre-check and this write: the
-	// check-then-act is atomic under procMu, as the message path's is.
+	// Recheck under procMu so concurrent processing cannot enqueue twice.
 	d.procMu.Lock()
-	cursor, err = d.store.GetCursor(ctx, ev.RoomID)
-	if err != nil {
-		log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
-	} else if ev.Cursor <= cursor {
-		d.procMu.Unlock()
-		return
-	}
-	if err := d.store.SetCursor(ctx, ev.RoomID, ev.Cursor); err != nil {
-		log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
+	if ev.EventID != "" {
+		if _, seen := d.reactionEvents[ev.EventID]; seen {
+			d.procMu.Unlock()
+			return
+		}
+	} else {
+		cursor, err := d.store.GetCursor(ctx, ev.RoomID)
+		if err != nil {
+			log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
+		} else if ev.Cursor <= cursor {
+			d.procMu.Unlock()
+			return
+		}
+		if err := d.store.SetCursor(ctx, ev.RoomID, ev.Cursor); err != nil {
+			log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
+		}
 	}
 	payload, err := encodePayload(d.cfg.reactionEnvelope(rec))
 	if err != nil {
@@ -464,6 +476,17 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 		log.Printf("daemon: enqueue wake: %v", err)
 		d.procMu.Unlock()
 		return
+	}
+	if ev.EventID != "" {
+		if d.reactionEvents == nil {
+			d.reactionEvents = make(map[string]struct{})
+		}
+		if len(d.reactionEventOrder) == maxSeen {
+			delete(d.reactionEvents, d.reactionEventOrder[0])
+			d.reactionEventOrder = d.reactionEventOrder[1:]
+		}
+		d.reactionEvents[ev.EventID] = struct{}{}
+		d.reactionEventOrder = append(d.reactionEventOrder, ev.EventID)
 	}
 	d.procMu.Unlock()
 	d.flushQueue(ctx)
