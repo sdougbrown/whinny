@@ -40,7 +40,7 @@ Add `reactions:read` and `reactions:write` to set or clear Slack reactions. For 
 
 Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` is Apron-only.
 
-The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. Reaction wakes come from live Slack events; history catch-up does not replay reactions. Slack does not use the ambient classifier.
+The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. Reaction wakes come from live Slack events; history catch-up does not replay reactions. If Slack omits the target author and Whinny cannot find it in its cache or recent history, the reaction does not wake the bot. Duplicate detection does not survive a daemon restart. Slack does not use the ambient classifier.
 
 Live group direct messages can produce wakes, but the Slack bot-token room listing omits them. Don't rely on room lookup or catch-up for those conversations. More generally, incoming events and history catch-up do not guarantee a wake for every message.
 
