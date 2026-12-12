@@ -103,8 +103,11 @@ func (c *SlackClient) EmojiCatalog(ctx context.Context) (map[string]transport.Em
 	for _, name := range []string{"thumbsup", "thumbsdown", "eyes", "tada", "heart", "white_check_mark", "warning", "wave"} {
 		entries[name] = transport.EmojiEntry{}
 	}
-	for name := range names {
-		entries[name] = transport.EmojiEntry{}
+	for name, url := range names {
+		if strings.HasPrefix(url, "alias:") {
+			url = ""
+		}
+		entries[name] = transport.EmojiEntry{URL: url}
 	}
 	return entries, nil
 }

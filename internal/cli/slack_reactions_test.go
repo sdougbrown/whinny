@@ -135,8 +135,10 @@ func TestSlackEmojiSearchUsesLocalCache(t *testing.T) {
 		}
 		var result struct {
 			Reactions bool
-			Emoji     map[string]json.RawMessage
-			Total     int
+			Emoji     map[string]struct {
+				URL string `json:"url"`
+			}
+			Total int
 		}
 		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 			t.Fatal(err)
@@ -145,12 +147,22 @@ func TestSlackEmojiSearchUsesLocalCache(t *testing.T) {
 			t.Fatalf("search = %s, want %v", &out, want)
 		}
 		for _, name := range want {
-			if _, ok := result.Emoji[name]; !ok {
+			entry, ok := result.Emoji[name]
+			if !ok {
 				t.Errorf("search = %s, missing %q", &out, name)
+				continue
+			}
+			wantURL := ""
+			if strings.HasPrefix(name, "party_"+team+"_") {
+				wantURL = "https://example.invalid/p.png"
+			}
+			if entry.URL != wantURL {
+				t.Errorf("emoji %q URL = %q, want %q", name, entry.URL, wantURL)
 			}
 		}
 	}
 	search("T1", ":PARTY:", "party_T1_1", "party_alias_T1")
+	search("T1", "party", "party_T1_1", "party_alias_T1")
 	search("T1", "thumbs", "thumbsup", "thumbsdown")
 	search("T2", "party", "party_T2_2", "party_alias_T2")
 	now = now.Add(25 * time.Hour)
