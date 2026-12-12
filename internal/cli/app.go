@@ -201,7 +201,8 @@ func App(d Deps) *clicontract.App {
 				Flags: []clicontract.Flag{
 					{Name: "room", Kind: clicontract.String, Usage: "room id or title the message is in (required to set)"},
 					{Name: "message", Kind: clicontract.String, Usage: "message_id to react to (required to set)"},
-					{Name: "list", Kind: clicontract.Bool, Usage: "report reaction support: capability and custom emoji catalog"},
+					{Name: "list", Kind: clicontract.Bool, Usage: "report reaction support and list emoji"},
+					{Name: "find", Kind: clicontract.String, Usage: "show up to 20 emoji whose names contain this substring (requires --list)"},
 					{Name: "json", Kind: clicontract.Bool, Usage: "print the result as JSON"},
 				},
 				Output: clicontract.Output{Mode: clicontract.OutputRaw, SuccessExitCodes: []int{0}},

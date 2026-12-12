@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/whinny/internal/transport"
@@ -14,6 +16,8 @@ import (
 // maxEmojiList caps the emoji catalog rows the --list text output
 // prints; the JSON output is untruncated.
 const maxEmojiList = 200
+const maxEmojiMatches = 20
+const emojiCatalogTTL = 24 * time.Hour
 
 // ReactionsHandler runs `whinny reactions`: with --list it reports the
 // transport's reaction support (capabilities and the custom emoji
@@ -25,6 +29,9 @@ const maxEmojiList = 200
 func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, _ io.Writer) (any, error) {
 	if inv.Bools["list"] {
 		return d.reactionsList(ctx, inv)
+	}
+	if inv.Flags["find"] != "" {
+		return nil, UsageErrorf("reactions: --find requires --list")
 	}
 	messageID := inv.Flags["message"]
 	if messageID == "" {
@@ -63,24 +70,23 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 			// send outcome: refund without counting toward the breaker.
 			return err, true
 		}
-		reactor, ok := client.(transport.Reactions)
-		if !ok || !supportsReactions(client) {
+		if !supportsReactions(client) {
 			// A server without the capability would refuse every request
 			// server-side, and each refusal would count toward the shared
 			// breaker, blocking posts too. Refuse here as a usage error.
 			return UsageErrorf("reactions: this server does not offer the reactions capability (see `whinny reactions --list`)"), true
 		}
-		if err := reactor.SetReactions(ctx, messageID, emojis); err != nil {
-			// A caller mistake is a usage error that refunds without
-			// counting toward the breaker: a transport refusal (slack), or
-			// the server's invalid_params — the react request names what
-			// the caller got wrong, such as `Unknown message "m9"` for an
-			// id from another room (§4.7 resolves through the caller's
-			// visible messages).
-			if usage := transportUsageError(err, "reactions: "); usage != nil {
+		var reactionErr error
+		if reactor, ok := client.(transport.RoomReactions); ok {
+			reactionErr = reactor.SetRoomReactions(ctx, room.ID, messageID, emojis)
+		} else {
+			reactionErr = client.(transport.Reactions).SetReactions(ctx, messageID, emojis)
+		}
+		if reactionErr != nil {
+			if usage := transportUsageError(reactionErr, "reactions: "); usage != nil {
 				return usage, true
 			}
-			return OperationalErrorf("reactions: %v", err), false
+			return OperationalErrorf("reactions: %v", reactionErr), false
 		}
 		return nil, false
 	})
@@ -101,6 +107,10 @@ func (d Deps) ReactionsHandler(ctx context.Context, inv clicontract.Invocation, 
 // reactions: whether the server advertises the reactions capability,
 // and the custom emoji catalog. It is read-only and runs no guard.
 func (d Deps) reactionsList(ctx context.Context, inv clicontract.Invocation) (any, error) {
+	find := strings.ToLower(strings.Trim(strings.TrimSpace(inv.Flags["find"]), ":"))
+	if inv.Flags["find"] != "" && find == "" {
+		return nil, UsageErrorf("reactions: --find needs an emoji name or substring")
+	}
 	client, owned, err := d.connect(ctx, inv)
 	if err != nil {
 		return nil, err
@@ -109,42 +119,104 @@ func (d Deps) reactionsList(ctx context.Context, inv clicontract.Invocation) (an
 		defer client.Close()
 	}
 	reactions := supportsReactions(client)
-	var emoji map[string]transport.EmojiEntry
-	if catalog, ok := client.(interface {
-		EmojiCatalog(context.Context) (map[string]transport.EmojiEntry, error)
-	}); ok {
-		emoji, err = catalog.EmojiCatalog(ctx)
-		if err != nil {
-			return nil, OperationalErrorf("emoji catalog: %v", err)
+	emoji, err := d.emojiCatalog(ctx, client)
+	if err != nil {
+		return nil, OperationalErrorf("emoji catalog: %v", err)
+	}
+	var names []string
+	for name := range emoji {
+		if find == "" || strings.Contains(strings.ToLower(name), find) {
+			names = append(names, name)
 		}
 	}
+	sort.Strings(names)
+	total := len(names)
+	if find != "" && total > maxEmojiMatches {
+		names = names[:maxEmojiMatches]
+	}
 	if inv.Bools["json"] {
+		if find != "" {
+			matches := make(map[string]transport.EmojiEntry, len(names))
+			for _, name := range names {
+				matches[name] = emoji[name]
+			}
+			return map[string]any{"reactions": reactions, "emoji": matches, "total": total}, nil
+		}
 		return map[string]any{"reactions": reactions, "emoji": emoji}, nil
 	}
 	var b strings.Builder
 	if reactions {
-		b.WriteString("reactions: supported (apron §4.7; the request sets the complete emoji set, an empty set clears)\n")
+		b.WriteString("reactions: supported (set replaces the bot's reactions; no emoji clears them)\n")
 	} else {
 		b.WriteString("reactions: not supported on this transport\n")
 	}
-	if len(emoji) == 0 {
-		b.WriteString("custom emoji: none")
+	if len(names) == 0 {
+		b.WriteString("emoji: none")
 	} else {
-		names := make([]string, 0, len(emoji))
-		for name := range emoji {
-			names = append(names, name)
-		}
-		sort.Strings(names)
 		if len(names) > maxEmojiList {
-			names = append(names[:maxEmojiList], fmt.Sprintf("… (%d more)", len(names)-maxEmojiList))
+			names = names[:maxEmojiList]
 		}
-		b.WriteString(fmt.Sprintf("custom emoji: %s", strings.Join(names, " ")))
+		if len(names) < total {
+			names = append(names, fmt.Sprintf("… (%d more)", total-len(names)))
+		}
+		b.WriteString(fmt.Sprintf("emoji: %s", strings.Join(names, " ")))
 	}
 	return strings.TrimSuffix(b.String(), "\n"), nil
 }
 
+func (d Deps) emojiCatalog(ctx context.Context, client RoomClient) (map[string]transport.EmojiEntry, error) {
+	catalog, ok := client.(interface {
+		EmojiCatalog(context.Context) (map[string]transport.EmojiEntry, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	scoped, ok := client.(interface {
+		EmojiCatalogKey(context.Context) (string, error)
+	})
+	if !ok {
+		return catalog.EmojiCatalog(ctx)
+	}
+	key, err := scoped.EmojiCatalogKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key = "emoji_catalog:" + key
+	st, owned, err := d.storeOwned()
+	if err != nil {
+		return nil, err
+	}
+	if owned {
+		defer st.Close()
+	}
+	var cached struct {
+		Fetched time.Time                       `json:"fetched"`
+		Emoji   map[string]transport.EmojiEntry `json:"emoji"`
+	}
+	raw, err := st.GetMeta(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	now := d.now()
+	if raw != "" && json.Unmarshal([]byte(raw), &cached) == nil && !cached.Fetched.After(now) && now.Sub(cached.Fetched) < emojiCatalogTTL {
+		return cached.Emoji, nil
+	}
+	emoji, err := catalog.EmojiCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cached.Fetched, cached.Emoji = now, emoji
+	encoded, err := json.Marshal(cached)
+	if err != nil {
+		return nil, err
+	}
+	return emoji, st.SetMeta(ctx, key, string(encoded))
+}
+
 func supportsReactions(client RoomClient) bool {
-	if _, ok := client.(transport.Reactions); !ok {
+	_, sets := client.(transport.Reactions)
+	_, setsInRoom := client.(transport.RoomReactions)
+	if !sets && !setsInRoom {
 		return false
 	}
 	if caps, ok := client.(interface{ HasCapability(string) bool }); ok {

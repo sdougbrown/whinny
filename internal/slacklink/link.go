@@ -2,6 +2,7 @@ package slacklink
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -60,8 +61,7 @@ func (l *slackLink) SetOnReconnect(fn func()) {
 	}
 }
 
-// Events pumps Socket Mode events, keeping message and app_mention
-// events.
+// Events pumps Socket Mode message, app_mention, and reaction events.
 func (l *slackLink) Events(ctx context.Context) (<-chan LinkEvent, error) {
 	if l.ws == nil {
 		return nil, fmt.Errorf("slack socket mode is not available")
@@ -97,6 +97,23 @@ func (l *slackLink) Events(ctx context.Context) (<-chan LinkEvent, error) {
 // dropped (nothing to evaluate).
 func (l *slackLink) slackEvent(ev slackws.Event) (LinkEvent, bool) {
 	switch ev.Type {
+	case "reaction_added":
+		var reaction struct {
+			User     string `json:"user"`
+			Reaction string `json:"reaction"`
+			ItemUser string `json:"item_user"`
+			Item     struct {
+				Type    string `json:"type"`
+				Channel string `json:"channel"`
+				TS      string `json:"ts"`
+			} `json:"item"`
+		}
+		if json.Unmarshal(ev.Payload, &reaction) != nil || ev.EventID == "" || reaction.User == "" || reaction.Reaction == "" || reaction.Item.Type != "message" || reaction.Item.Channel == "" || reaction.Item.TS == "" {
+			return LinkEvent{}, false
+		}
+		return LinkEvent{Kind: KindReaction, RoomID: reaction.Item.Channel, EventID: ev.EventID, ReactionAuthorID: reaction.ItemUser,
+			Rec: &ReactionsRecord{RoomID: reaction.Item.Channel, MessageID: reaction.Item.TS,
+				Reactions: []ReactionSet{{From: From{UserID: reaction.User}, Emojis: []string{reaction.Reaction}}}}}, true
 	case "message":
 		m, err := slack.DecodeMessage(ev.Payload)
 		if err != nil || m.DeletedTS != "" {

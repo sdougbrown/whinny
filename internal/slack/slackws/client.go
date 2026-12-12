@@ -22,6 +22,8 @@ type Event struct {
 	Payload json.RawMessage
 	// EnvelopeID is the Socket Mode envelope id.
 	EnvelopeID string
+	// EventID is the Events API event's stable identifier.
+	EventID string
 }
 
 // Options configures Connect.
@@ -225,8 +227,9 @@ func (c *Client) readLoop() {
 			continue
 		}
 		var probe struct {
-			Type  string          `json:"type"`
-			Event json.RawMessage `json:"event"`
+			Type    string          `json:"type"`
+			Event   json.RawMessage `json:"event"`
+			EventID string          `json:"event_id"`
 		}
 		if err := json.Unmarshal(env.Payload, &probe); err != nil {
 			continue
@@ -247,7 +250,7 @@ func (c *Client) readLoop() {
 			evType, payload = inner.Type, probe.Event
 		}
 		select {
-		case c.records <- Event{Type: evType, Payload: payload, EnvelopeID: env.EnvelopeID}:
+		case c.records <- Event{Type: evType, Payload: payload, EnvelopeID: env.EnvelopeID, EventID: probe.EventID}:
 		case <-c.ctx.Done():
 			return
 		}

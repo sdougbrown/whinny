@@ -27,6 +27,7 @@ type SlackClient struct {
 	selfMu     sync.Mutex
 	selfUserID string
 	selfBotID  string
+	teamID     string
 }
 
 // NewSlackClient wraps a Slack Web API client as a RoomClient.
@@ -150,23 +151,6 @@ func (c *SlackClient) CreateThread(_ context.Context, _ transport.CreateThreadPa
 // requires no join.
 func (c *SlackClient) JoinRoom(_ context.Context, _ string) error { return nil }
 
-// SetReactions is a usage error for v1: Slack's reactions.add takes
-// Slack-specific emoji names (shortcodes), not Unicode, and the
-// Unicode-to-name mapping has no Slack-side API surface worth
-// replicating here.
-func (c *SlackClient) SetReactions(_ context.Context, _ string, _ []string) error {
-	return &transport.InputError{Message: "reactions are not supported on the Slack transport yet"}
-}
-
-// HasCapability is false: Slack has no apron capability list.
-func (c *SlackClient) HasCapability(_ string) bool { return false }
-
-// EmojiCatalog returns nil: Slack's emoji.list maps names to image
-// URLs, not a reaction catalog in apron's shape.
-func (c *SlackClient) EmojiCatalog(_ context.Context) (map[string]transport.EmojiEntry, error) {
-	return nil, nil
-}
-
 // Close is a no-op: the Web API client holds no connection.
 func (c *SlackClient) Close() {}
 
@@ -182,6 +166,6 @@ func (c *SlackClient) resolveSelf(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.selfUserID, c.selfBotID = res.UserID, res.BotID
+	c.selfUserID, c.selfBotID, c.teamID = res.UserID, res.BotID, res.TeamID
 	return nil
 }

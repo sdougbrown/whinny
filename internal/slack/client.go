@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,7 @@ func (c *Client) ConversationsListAll(ctx context.Context, types []string) ([]Ch
 type AuthResult struct {
 	UserID string
 	BotID  string
+	TeamID string
 }
 
 // AuthTest authenticates the token and returns the caller's identity:
@@ -121,11 +123,12 @@ func (c *Client) AuthTest(ctx context.Context) (AuthResult, error) {
 	var out struct {
 		UserID string `json:"user_id"`
 		BotID  string `json:"bot_id"`
+		TeamID string `json:"team_id"`
 	}
 	if err := c.call(ctx, "auth.test", map[string]string{}, &out); err != nil {
 		return AuthResult{}, err
 	}
-	return AuthResult{UserID: out.UserID, BotID: out.BotID}, nil
+	return AuthResult{UserID: out.UserID, BotID: out.BotID, TeamID: out.TeamID}, nil
 }
 
 // ConnectionsOpen opens a Socket Mode connection via
@@ -329,23 +332,46 @@ func (c *Client) call(ctx context.Context, method string, params any, out any) e
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
+	return c.do(req, method, out)
+}
+
+func (c *Client) get(ctx context.Context, method string, query url.Values, out any) error {
+	endpoint := c.baseURL + "/" + method
+	if len(query) > 0 {
+		endpoint += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	return c.do(req, method, out)
+}
+
+func (c *Client) do(req *http.Request, method string, out any) error {
+	req.Header.Set("Authorization", "Bearer "+c.token)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		apiErr := &APIError{Method: method, SlackError: "rate_limited", RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 		return apiErr
 	}
 	if resp.StatusCode != http.StatusOK {
 		return &APIError{Method: method, SlackError: fmt.Sprintf("http_%d", resp.StatusCode)}
+	}
+	maxBytes := int64(1 << 20)
+	if method == "emoji.list" {
+		maxBytes = 16 << 20
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) > maxBytes {
+		return fmt.Errorf("slack %s: response exceeds %d bytes", method, maxBytes)
 	}
 	var envelope struct {
 		OK    bool            `json:"ok"`
