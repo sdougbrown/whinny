@@ -69,13 +69,13 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		}
 		msgs := h.Messages
 		if before := inv.Flags["before"]; before != "" {
-			msgs, err = filterByCursor(msgs, before, false)
+			msgs, err = filterByCursor(msgs, h.Messages, before, false, thread != "")
 			if err != nil {
 				return nil, err
 			}
 		}
 		if since := inv.Flags["since"]; since != "" {
-			msgs, err = filterByCursor(msgs, since, true)
+			msgs, err = filterByCursor(msgs, h.Messages, since, true, thread != "")
 			if err != nil {
 				return nil, err
 			}
@@ -158,12 +158,11 @@ func historyRoom(ctx context.Context, client RoomClient, query string) (transpor
 
 // filterByCursor keeps the messages strictly on one side of the cursor
 // message's log id: newer when the since flag is set, older when the
-// before flag is set. A cursor the fetched window does not contain is a
-// usage error the caller can fix by widening --limit.
-func filterByCursor(msgs []transport.Message, cursorID string, newer bool) ([]transport.Message, error) {
+// before flag is set. Resolve both cursors against the unfiltered history.
+func filterByCursor(msgs, history []transport.Message, cursorID string, newer, thread bool) ([]transport.Message, error) {
 	var cursorLog int64
 	found := false
-	for _, m := range msgs {
+	for _, m := range history {
 		if m.MessageID == cursorID {
 			cursorLog = int64(m.LogID)
 			found = true
@@ -171,6 +170,9 @@ func filterByCursor(msgs []transport.Message, cursorID string, newer bool) ([]tr
 		}
 	}
 	if !found {
+		if thread {
+			return nil, UsageErrorf("cursor %s not in thread", cursorID)
+		}
 		return nil, UsageErrorf("cursor %s not in fetched history; increase --limit", cursorID)
 	}
 	out := make([]transport.Message, 0, len(msgs))

@@ -222,7 +222,19 @@ func TestSlackThreadHistory(t *testing.T) {
 	if len(msgs) != 3 || msgs[0].Text != "question" || msgs[1].Text != "early" || msgs[2].Text != "middle" || msgs[0].OmittedReplies != 0 || msgs[0].NextBefore != "" {
 		t.Fatalf("older page = %+v", msgs)
 	}
+	for _, since := range []string{msgs[1].MessageID, msgs[2].MessageID} {
+		req.Flags["before"] = msgs[1].MessageID
+		req.Flags["since"] = since
+		out, err = history(t.Context(), req, io.Discard)
+		if err != nil || len(out.([]historyMessage)) != 0 {
+			t.Errorf("empty range since %s = %v, %v", since, out, err)
+		}
+	}
 	delete(req.Flags, "before")
+	req.Flags["since"] = "missing"
+	if _, err := history(t.Context(), req, io.Discard); err == nil || strings.Contains(err.Error(), "increase --limit") {
+		t.Errorf("missing thread cursor: %v", err)
+	}
 	req.Flags["since"] = msgs[1].MessageID
 	req.Ints["limit"] = 1
 	req.Bools["json"] = false
