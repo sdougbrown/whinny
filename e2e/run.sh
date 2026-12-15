@@ -166,7 +166,8 @@ log "PASS: reaction wake envelope carries the emoji and the author"
 
 # --- 5c. read an unjoined thread --------------------------------------------
 WHINNY_TOKEN="$HUMAN_TOKEN" WHINNY_DB="$WORK/human.db" "$WORK/whinny" post \
-  --room general --thread-of "$HUMAN_MSG_ID" "roster details" --json >"$WORK/thread.json"
+  --room general --thread-of "$HUMAN_MSG_ID" "roster details" --json >"$WORK/thread.json" \
+  || fail "human thread post failed"
 unjoined_thread() {
   "$WORK/whinny" rooms --parent general --json | python3 -c '
 import json, sys
