@@ -83,7 +83,7 @@ func TestApronThreadDiscovery(t *testing.T) {
 		}
 	}
 	list.Flags["parent"] = "missing"
-	if _, err := RoomsHandler(d)(ctx, list, io.Discard); err == nil || !strings.Contains(err.Error(), "Unknown room") {
+	if _, err := RoomsHandler(d)(ctx, list, io.Discard); err == nil || !strings.Contains(err.Error(), "--parent: Unknown room") {
 		t.Errorf("missing parent: %v", err)
 	}
 	f.CheckErrors(t)
