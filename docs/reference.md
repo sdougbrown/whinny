@@ -42,7 +42,7 @@ Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as
 
 To find active threads, run `whinny history --room <channel> --json`. Look for `reply_count` and `latest_reply` on root messages. Pass the root's `message_id` to `whinny history --room <channel> --thread <message_id> --json` to read the root and replies, oldest first. The root counts toward `--limit`. Increase the limit if the last reply is older than `latest_reply`.
 
-When a Slack mention or watch wakes you inside a thread, use the wake's `room` and `thread_id` to read the conversation before answering. Pass that same `thread_id` to `post --reply-to` to keep the answer in the thread.
+When a Slack reply wakes you, use the wake's `room` and `thread_id` to read the conversation before answering. Pass that same `thread_id` to `post --reply-to` to keep the answer in the thread. If the wake came from the root itself, use its `message_id` instead.
 
 The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. Reaction wakes come from live Slack events; history catch-up does not replay reactions. If Slack omits the target author and Whinny cannot find it in its cache or recent history, the reaction does not wake the bot. Duplicate detection does not survive a daemon restart. Slack does not use the ambient classifier.
 

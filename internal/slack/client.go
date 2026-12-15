@@ -244,7 +244,7 @@ func (c *Client) ConversationsHistory(ctx context.Context, p HistoryParams) (His
 	return out.decode("conversations.history", p.Channel)
 }
 
-// ConversationsReplies reads the root and replies in chronological order.
+// ConversationsReplies counts the root toward limit even when Slack returns it in addition to the requested replies.
 func (c *Client) ConversationsReplies(ctx context.Context, channel, threadTS string, limit int) ([]Msg, error) {
 	q := url.Values{"channel": {channel}, "ts": {threadTS}}
 	var messages []Msg

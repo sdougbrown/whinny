@@ -245,6 +245,16 @@ func TestConversationsList(t *testing.T) {
 	}
 }
 
+func TestConversationsRepliesLimitIncludesRoot(t *testing.T) {
+	f := newAPIFake(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"ok":true,"messages":[{"ts":"1.1"},{"ts":"1.2","thread_ts":"1.1"}]}`)
+	})
+	msgs, err := f.client().ConversationsReplies(t.Context(), "C1", "1.1", 1)
+	if err != nil || len(msgs) != 1 || msgs[0].MessageID != "1.1" {
+		t.Fatalf("got %v, %v; want only the root", msgs, err)
+	}
+}
+
 func TestConversationsRepliesIncompletePage(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

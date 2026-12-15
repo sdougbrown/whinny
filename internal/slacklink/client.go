@@ -104,8 +104,7 @@ func (c *SlackClient) ThreadHistory(ctx context.Context, p transport.HistoryPara
 }
 
 func (c *SlackClient) projectHistory(ctx context.Context, messages []slack.Msg) transport.HistoryResult {
-	// Slack returns channel history newest first; the history contract is oldest
-	// first, matching the daemon's slackLink ordering.
+	// Channel and thread history share the same oldest-first contract.
 	sort.Slice(messages, func(i, j int) bool {
 		return slack.TSToCursor(messages[i].MessageID) < slack.TSToCursor(messages[j].MessageID)
 	})
