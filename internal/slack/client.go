@@ -248,7 +248,8 @@ func (c *Client) ConversationsHistory(ctx context.Context, p HistoryParams) (His
 func (c *Client) ConversationsReplies(ctx context.Context, channel, threadTS string, limit int) ([]Msg, error) {
 	q := url.Values{"channel": {channel}, "ts": {threadTS}}
 	var messages []Msg
-	seen := make(map[string]bool)
+	seenCursors := make(map[string]bool)
+	seenMessages := make(map[string]bool)
 	for len(messages) < limit {
 		remaining := limit - len(messages)
 		q.Set("limit", strconv.Itoa(min(remaining, 200)))
@@ -260,14 +261,23 @@ func (c *Client) ConversationsReplies(ctx context.Context, channel, threadTS str
 		if err != nil {
 			return nil, err
 		}
-		messages = append(messages, page.Messages[:min(remaining, len(page.Messages))]...)
-		if page.NextCursor == "" || len(messages) == limit {
+		for _, msg := range page.Messages {
+			if seenMessages[msg.MessageID] {
+				continue
+			}
+			seenMessages[msg.MessageID] = true
+			messages = append(messages, msg)
+			if len(messages) == limit {
+				return messages, nil
+			}
+		}
+		if page.NextCursor == "" {
 			break
 		}
-		if seen[page.NextCursor] {
+		if seenCursors[page.NextCursor] {
 			return nil, fmt.Errorf("conversations.replies: repeated pagination cursor")
 		}
-		seen[page.NextCursor] = true
+		seenCursors[page.NextCursor] = true
 		q.Set("cursor", page.NextCursor)
 	}
 	return messages, nil

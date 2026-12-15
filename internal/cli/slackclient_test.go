@@ -67,13 +67,19 @@ func newFakeSlackAPI(t *testing.T) (*fakeSlackAPI, *slack.Client) {
 				t.Errorf("wrong thread: %v", q)
 			}
 			if q.Get("cursor") == "" {
+				if q.Get("limit") != "2" {
+					t.Errorf("wrong first page: %v", q)
+				}
 				w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1}],"response_metadata":{"next_cursor":"next+"}}`))
 				return
 			}
 			if q.Get("cursor") != "next+" || q.Get("limit") != "1" {
 				t.Errorf("wrong next page: %v", q)
 			}
-			w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000200","thread_ts":"1700000000.000100","text":"answer","user":"U2"}]}`))
+			w.Write([]byte(`{"ok":true,"messages":[
+				{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1},
+				{"ts":"1700000000.000200","thread_ts":"1700000000.000100","text":"answer","user":"U2"}
+			]}`))
 		case "/conversations.history":
 			var p struct {
 				Channel string `json:"channel"`

@@ -40,7 +40,7 @@ Add `reactions:read` and `reactions:write` to set or clear Slack reactions. For 
 
 Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` is Apron-only.
 
-To find active threads, run `whinny history --room <channel> --json`. Look for `reply_count` and `latest_reply` on root messages. Pass the root's `message_id` to `whinny history --room <channel> --thread <message_id> --json` to read the root and replies, oldest first. The root counts toward `--limit`. Increase the limit if the last reply is older than `latest_reply`.
+To find active threads, run `whinny history --room <channel> --json`. Look for `reply_count` and `latest_reply` on root messages. Pass the root's `message_id` to `whinny history --room <channel> --thread <message_id> --json` to read the root and replies, oldest first. The root counts toward `--limit`. To read the whole thread, set the limit to at least `reply_count` plus one.
 
 When a Slack reply wakes you, use the wake's `room` and `thread_id` to read the conversation before answering. Pass that same `thread_id` to `post --reply-to` to keep the answer in the thread. If the wake came from the root itself, use its `message_id` instead.
 
