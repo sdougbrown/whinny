@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestApronThreadDiscovery(t *testing.T) {
 			case req.Method == "history":
 				reply["result"] = map[string]any{"messages": []map[string]any{{"room_id": p["room_id"], "message_id": "m1", "body": map[string]string{"text": "hello"}}}}
 			default:
-				t.Errorf("unexpected request %q", req.Method)
+				f.ReportError(fmt.Errorf("unexpected request %q", req.Method))
 				return
 			}
 			if err := conn.SendFrame(reply); err != nil {

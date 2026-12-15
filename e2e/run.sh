@@ -169,13 +169,15 @@ WHINNY_TOKEN="$HUMAN_TOKEN" WHINNY_DB="$WORK/human.db" "$WORK/whinny" post \
   --room general --thread-of "$HUMAN_MSG_ID" "roster details" --json >"$WORK/thread.json" \
   || fail "human thread post failed"
 unjoined_thread() {
-  "$WORK/whinny" rooms --parent general --json | python3 -c '
+  "$WORK/whinny" rooms --parent general --json >"$WORK/threads.json" || return 1
+  python3 -c '
 import json, sys
 rooms = json.load(sys.stdin)
 target = json.load(open(sys.argv[1]))["room_id"]
-print(next(r["room_id"] for r in rooms["not_joined"]
-           if r["parent_room_id"] == "general" and r["room_id"] == target))
-' "$WORK/thread.json"
+if not any(r["parent_room_id"] == "general" and r["room_id"] == target for r in rooms["not_joined"]):
+    sys.exit("thread missing from not_joined")
+print(target)
+' "$WORK/thread.json" <"$WORK/threads.json"
 }
 THREAD_ID="$(unjoined_thread)" || fail "bot did not discover the unjoined thread"
 "$WORK/whinny" history --room "$THREAD_ID" --json | python3 -c '
@@ -184,7 +186,7 @@ messages = json.load(sys.stdin)
 reply = json.load(open(sys.argv[1]))
 sys.exit(not any(m["message_id"] == reply["message_id"] and m["text"] == "roster details" for m in messages))
 ' "$WORK/thread.json" || fail "bot could not read the unjoined thread"
-unjoined_thread >/dev/null || fail "reading history changed thread membership"
+unjoined_thread >/dev/null || fail "could not confirm thread membership after reading history"
 log "PASS: bot discovered and read the thread without joining"
 
 # --- 6. watch wake ----------------------------------------------------------
