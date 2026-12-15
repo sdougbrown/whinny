@@ -16,16 +16,18 @@ const DefaultHistoryLimit = 50
 
 // historyMessage is one history message's JSON projection.
 type historyMessage struct {
-	MessageID   string                  `json:"message_id"`
-	LogID       int64                   `json:"log_id"`
-	RoomID      string                  `json:"room_id"`
-	From        transport.From          `json:"from"`
-	Text        string                  `json:"text"`
-	ReplyTo     string                  `json:"reply_to,omitempty"`
-	ReplyCount  int                     `json:"reply_count,omitempty"`
-	LatestReply string                  `json:"latest_reply,omitempty"`
-	Deleted     bool                    `json:"deleted,omitempty"`
-	Reactions   []transport.ReactionSet `json:"reactions,omitempty"`
+	MessageID      string                  `json:"message_id"`
+	LogID          int64                   `json:"log_id"`
+	RoomID         string                  `json:"room_id"`
+	From           transport.From          `json:"from"`
+	Text           string                  `json:"text"`
+	ReplyTo        string                  `json:"reply_to,omitempty"`
+	ReplyCount     int                     `json:"reply_count,omitempty"`
+	LatestReply    string                  `json:"latest_reply,omitempty"`
+	OmittedReplies int                     `json:"omitted_replies,omitempty"`
+	NextBefore     string                  `json:"next_before,omitempty"`
+	Deleted        bool                    `json:"deleted,omitempty"`
+	Reactions      []transport.ReactionSet `json:"reactions,omitempty"`
 }
 
 // HistoryHandler runs `whinny history`: it resolves the room, fetches
@@ -50,11 +52,14 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		}
 		params := transport.HistoryParams{RoomID: room.ID, Limit: limit}
 		var h transport.HistoryResult
-		if thread := inv.Flags["thread"]; thread != "" {
+		thread := inv.Flags["thread"]
+		if thread != "" {
 			reader, ok := client.(transport.ThreadReader)
 			if !ok {
 				return nil, UsageErrorf("history: --thread is not supported by this transport")
 			}
+			// Slack pages oldest first. Apply the limit after both cursors.
+			params.Limit = 0
 			h, err = reader.ThreadHistory(ctx, params, thread)
 		} else {
 			h, err = client.History(ctx, params)
@@ -64,15 +69,27 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		}
 		msgs := h.Messages
 		if before := inv.Flags["before"]; before != "" {
-			msgs, err = filterByCursor(msgs, before, false)
+			msgs, err = filterByCursor(msgs, h.Messages, before, false, thread != "")
 			if err != nil {
 				return nil, err
 			}
 		}
 		if since := inv.Flags["since"]; since != "" {
-			msgs, err = filterByCursor(msgs, since, true)
+			msgs, err = filterByCursor(msgs, h.Messages, since, true, thread != "")
 			if err != nil {
 				return nil, err
+			}
+		}
+		omitted, nextBefore := 0, ""
+		if thread != "" && len(msgs) > limit {
+			omitted = len(msgs) - limit
+			root := 0
+			if msgs[0].ReplyTo == nil && msgs[0].MessageID == h.Messages[0].MessageID {
+				root = 1
+			}
+			msgs = append(msgs[:root], msgs[root+omitted:]...)
+			if len(msgs) > root {
+				nextBefore = msgs[root].MessageID
 			}
 		}
 		reactions := foldReactions(msgs, h.Reactions)
@@ -81,10 +98,23 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 			for _, m := range msgs {
 				out = append(out, projectMessage(m, reactions[m.MessageID]))
 			}
+			if omitted > 0 {
+				out[0].OmittedReplies = omitted
+				out[0].NextBefore = nextBefore
+			}
 			return out, nil
 		}
 		var b strings.Builder
-		for _, m := range msgs {
+		for i, m := range msgs {
+			if omitted > 0 && (m.MessageID == nextBefore || (i == 0 && nextBefore == "")) {
+				fmt.Fprintf(&b, "Earlier replies omitted: %d", omitted)
+				if nextBefore != "" {
+					fmt.Fprintf(&b, " (use --before %s)", nextBefore)
+				} else {
+					b.WriteString(" (increase --limit)")
+				}
+				b.WriteByte('\n')
+			}
 			from := m.From.Name
 			if from == "" {
 				from = m.From.UserID
@@ -128,12 +158,11 @@ func historyRoom(ctx context.Context, client RoomClient, query string) (transpor
 
 // filterByCursor keeps the messages strictly on one side of the cursor
 // message's log id: newer when the since flag is set, older when the
-// before flag is set. A cursor the fetched window does not contain is a
-// usage error the caller can fix by widening --limit.
-func filterByCursor(msgs []transport.Message, cursorID string, newer bool) ([]transport.Message, error) {
+// before flag is set. Resolve both cursors against the unfiltered history.
+func filterByCursor(msgs, history []transport.Message, cursorID string, newer, thread bool) ([]transport.Message, error) {
 	var cursorLog int64
 	found := false
-	for _, m := range msgs {
+	for _, m := range history {
 		if m.MessageID == cursorID {
 			cursorLog = int64(m.LogID)
 			found = true
@@ -141,6 +170,9 @@ func filterByCursor(msgs []transport.Message, cursorID string, newer bool) ([]tr
 		}
 	}
 	if !found {
+		if thread {
+			return nil, UsageErrorf("cursor %s not in thread", cursorID)
+		}
 		return nil, UsageErrorf("cursor %s not in fetched history; increase --limit", cursorID)
 	}
 	out := make([]transport.Message, 0, len(msgs))

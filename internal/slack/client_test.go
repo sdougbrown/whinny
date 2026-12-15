@@ -263,6 +263,7 @@ func TestConversationsRepliesIncompletePage(t *testing.T) {
 	}{
 		{"denied", `{"ok":false,"error":"missing_scope"}`, "missing_scope"},
 		{"stalled", `{"ok":true,"response_metadata":{"next_cursor":"same"}}`, "repeated pagination cursor"},
+		{"missing cursor", `{"ok":true,"has_more":true}`, "missing pagination cursor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

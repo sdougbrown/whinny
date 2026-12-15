@@ -244,15 +244,18 @@ func (c *Client) ConversationsHistory(ctx context.Context, p HistoryParams) (His
 	return out.decode("conversations.history", p.Channel)
 }
 
-// ConversationsReplies counts the root toward limit even when Slack returns it in addition to the requested replies.
+// ConversationsReplies counts the root toward limit. Zero reads every page.
 func (c *Client) ConversationsReplies(ctx context.Context, channel, threadTS string, limit int) ([]Msg, error) {
 	q := url.Values{"channel": {channel}, "ts": {threadTS}}
 	var messages []Msg
 	seenCursors := make(map[string]bool)
 	seenMessages := make(map[string]bool)
-	for len(messages) < limit {
-		remaining := limit - len(messages)
-		q.Set("limit", strconv.Itoa(min(remaining, 200)))
+	for limit == 0 || len(messages) < limit {
+		pageSize := 200
+		if limit > 0 {
+			pageSize = min(pageSize, limit-len(messages))
+		}
+		q.Set("limit", strconv.Itoa(pageSize))
 		var out historyPage
 		if err := c.get(ctx, "conversations.replies", q, &out); err != nil {
 			return nil, err
@@ -272,6 +275,9 @@ func (c *Client) ConversationsReplies(ctx context.Context, channel, threadTS str
 			}
 		}
 		if page.NextCursor == "" {
+			if page.HasMore {
+				return nil, fmt.Errorf("conversations.replies: missing pagination cursor")
+			}
 			break
 		}
 		if seenCursors[page.NextCursor] {

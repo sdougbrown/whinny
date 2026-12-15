@@ -63,21 +63,23 @@ func newFakeSlackAPI(t *testing.T) (*fakeSlackAPI, *slack.Client) {
 			]}`))
 		case "/conversations.replies":
 			q := r.URL.Query()
-			if q.Get("channel") != "C1" || q.Get("ts") != "1700000000.000100" {
+			if q.Get("channel") != "C1" || (q.Get("ts") != "1700000000.000100" && q.Get("ts") != "1700000000.000200") {
 				t.Errorf("wrong thread: %v", q)
 			}
 			if q.Get("cursor") == "" {
-				if q.Get("limit") != "2" {
-					t.Errorf("wrong first page: %v", q)
+				if q.Get("limit") == "" {
+					t.Errorf("missing page size: %v", q)
 				}
-				w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1}],"response_metadata":{"next_cursor":"next+"}}`))
+				w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":3},
+				{"ts":"1700000000.000150","thread_ts":"1700000000.000100","text":"early","user":"U2"}],"response_metadata":{"next_cursor":"next+"}}`))
 				return
 			}
-			if q.Get("cursor") != "next+" || q.Get("limit") != "1" {
+			if q.Get("cursor") != "next+" {
 				t.Errorf("wrong next page: %v", q)
 			}
 			w.Write([]byte(`{"ok":true,"messages":[
-				{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1},
+				{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":3},
+				{"ts":"1700000000.000175","thread_ts":"1700000000.000100","text":"middle","user":"U2"},
 				{"ts":"1700000000.000200","thread_ts":"1700000000.000100","text":"answer","user":"U2"}
 			]}`))
 		case "/conversations.history":
@@ -205,6 +207,46 @@ func TestSlackThreadHistory(t *testing.T) {
 	msgs := out.([]historyMessage)
 	if len(msgs) != 2 || msgs[0].ReplyTo != "" || msgs[1].ReplyTo != msgs[0].MessageID || msgs[1].Text != "answer" {
 		t.Fatalf("thread = %+v", msgs)
+	}
+	data, err = json.Marshal(msgs[0])
+	if err != nil || !strings.Contains(string(data), `"omitted_replies":2`) || !strings.Contains(string(data), `"next_before":"1700000000.000200"`) {
+		t.Fatalf("page metadata = %s, %v", data, err)
+	}
+	req.Flags["before"] = msgs[0].NextBefore
+	req.Ints["limit"] = 3
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs = out.([]historyMessage)
+	if len(msgs) != 3 || msgs[0].Text != "question" || msgs[1].Text != "early" || msgs[2].Text != "middle" || msgs[0].OmittedReplies != 0 || msgs[0].NextBefore != "" {
+		t.Fatalf("older page = %+v", msgs)
+	}
+	for _, since := range []string{msgs[1].MessageID, msgs[2].MessageID} {
+		req.Flags["before"] = msgs[1].MessageID
+		req.Flags["since"] = since
+		out, err = history(t.Context(), req, io.Discard)
+		if err != nil || len(out.([]historyMessage)) != 0 {
+			t.Errorf("empty range since %s = %v, %v", since, out, err)
+		}
+	}
+	delete(req.Flags, "before")
+	req.Flags["since"] = "missing"
+	if _, err := history(t.Context(), req, io.Discard); err == nil || strings.Contains(err.Error(), "increase --limit") {
+		t.Errorf("missing thread cursor: %v", err)
+	}
+	req.Flags["since"] = msgs[1].MessageID
+	req.Ints["limit"] = 1
+	req.Bools["json"] = false
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil || !strings.Contains(out.(string), "Earlier replies omitted: 1") || !strings.Contains(out.(string), "--before 1700000000.000200") || strings.Contains(out.(string), "question") {
+		t.Fatalf("since = %v, %v", out, err)
+	}
+	delete(req.Flags, "since")
+	req.Flags["thread"] = "1700000000.000200"
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil || !strings.Contains(out.(string), "Earlier replies omitted: 3") || !strings.Contains(out.(string), "question") || strings.Contains(out.(string), "--before") {
+		t.Fatalf("root only = %v, %v", out, err)
 	}
 }
 
