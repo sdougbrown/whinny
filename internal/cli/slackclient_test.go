@@ -63,7 +63,7 @@ func newFakeSlackAPI(t *testing.T) (*fakeSlackAPI, *slack.Client) {
 			]}`))
 		case "/conversations.replies":
 			q := r.URL.Query()
-			if q.Get("channel") != "C1" || q.Get("ts") != "1700000000.000100" {
+			if q.Get("channel") != "C1" || (q.Get("ts") != "1700000000.000100" && q.Get("ts") != "1700000000.000200") {
 				t.Errorf("wrong thread: %v", q)
 			}
 			if q.Get("cursor") == "" {
@@ -243,6 +243,7 @@ func TestSlackThreadHistory(t *testing.T) {
 		t.Fatalf("since = %v, %v", out, err)
 	}
 	delete(req.Flags, "since")
+	req.Flags["thread"] = "1700000000.000200"
 	out, err = history(t.Context(), req, io.Discard)
 	if err != nil || !strings.Contains(out.(string), "Earlier replies omitted: 3") || !strings.Contains(out.(string), "question") || strings.Contains(out.(string), "--before") {
 		t.Fatalf("root only = %v, %v", out, err)

@@ -84,7 +84,7 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		if thread != "" && len(msgs) > limit {
 			omitted = len(msgs) - limit
 			root := 0
-			if msgs[0].MessageID == thread {
+			if msgs[0].ReplyTo == nil && msgs[0].MessageID == h.Messages[0].MessageID {
 				root = 1
 			}
 			msgs = append(msgs[:root], msgs[root+omitted:]...)
