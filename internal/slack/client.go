@@ -175,17 +175,15 @@ type ListResult struct {
 // ConversationsList lists channels, private channels, IMs, and MPIMs as
 // requested.
 func (c *Client) ConversationsList(ctx context.Context, p ListParams) (ListResult, error) {
-	params := map[string]any{
-		"types": strings.Join(p.Types, ","),
-	}
+	params := url.Values{"types": {strings.Join(p.Types, ",")}}
 	if p.Cursor != "" {
-		params["cursor"] = p.Cursor
+		params.Set("cursor", p.Cursor)
 	}
 	if p.Limit > 0 {
-		params["limit"] = p.Limit
+		params.Set("limit", strconv.Itoa(p.Limit))
 	}
 	if p.ExcludeArchived {
-		params["exclude_archived"] = true
+		params.Set("exclude_archived", "true")
 	}
 	var out struct {
 		Channels []struct {
@@ -201,7 +199,7 @@ func (c *Client) ConversationsList(ctx context.Context, p ListParams) (ListResul
 			NextCursor string `json:"next_cursor"`
 		} `json:"response_metadata"`
 	}
-	if err := c.call(ctx, "conversations.list", params, &out); err != nil {
+	if err := c.get(ctx, "conversations.list", params, &out); err != nil {
 		return ListResult{}, err
 	}
 	res := ListResult{NextCursor: out.ResponseMetadata.NextCursor}
@@ -219,7 +217,7 @@ type HistoryParams struct {
 	Limit   int
 }
 
-// HistoryResult is the conversations.history result.
+// HistoryResult holds one page of channel or thread history.
 type HistoryResult struct {
 	Messages   []Msg
 	NextCursor string
@@ -239,23 +237,58 @@ func (c *Client) ConversationsHistory(ctx context.Context, p HistoryParams) (His
 	if p.Limit > 0 {
 		params["limit"] = p.Limit
 	}
-	var out struct {
-		Messages         []json.RawMessage `json:"messages"`
-		HasMore          bool              `json:"has_more"`
-		ResponseMetadata struct {
-			NextCursor string `json:"next_cursor"`
-		} `json:"response_metadata"`
-	}
+	var out historyPage
 	if err := c.call(ctx, "conversations.history", params, &out); err != nil {
 		return HistoryResult{}, err
 	}
+	return out.decode("conversations.history", p.Channel)
+}
+
+// ConversationsReplies reads the root and replies in chronological order.
+func (c *Client) ConversationsReplies(ctx context.Context, channel, threadTS string, limit int) ([]Msg, error) {
+	q := url.Values{"channel": {channel}, "ts": {threadTS}}
+	var messages []Msg
+	seen := make(map[string]bool)
+	for len(messages) < limit {
+		remaining := limit - len(messages)
+		q.Set("limit", strconv.Itoa(min(remaining, 200)))
+		var out historyPage
+		if err := c.get(ctx, "conversations.replies", q, &out); err != nil {
+			return nil, err
+		}
+		page, err := out.decode("conversations.replies", channel)
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, page.Messages[:min(remaining, len(page.Messages))]...)
+		if page.NextCursor == "" || len(messages) == limit {
+			break
+		}
+		if seen[page.NextCursor] {
+			return nil, fmt.Errorf("conversations.replies: repeated pagination cursor")
+		}
+		seen[page.NextCursor] = true
+		q.Set("cursor", page.NextCursor)
+	}
+	return messages, nil
+}
+
+type historyPage struct {
+	Messages         []json.RawMessage `json:"messages"`
+	HasMore          bool              `json:"has_more"`
+	ResponseMetadata struct {
+		NextCursor string `json:"next_cursor"`
+	} `json:"response_metadata"`
+}
+
+func (out historyPage) decode(method, channel string) (HistoryResult, error) {
 	res := HistoryResult{NextCursor: out.ResponseMetadata.NextCursor, HasMore: out.HasMore}
 	for _, raw := range out.Messages {
 		m, err := DecodeMessage(raw)
 		if err != nil {
-			return HistoryResult{}, fmt.Errorf("conversations.history: %w", err)
+			return HistoryResult{}, fmt.Errorf("%s: %w", method, err)
 		}
-		m.RoomID = p.Channel
+		m.RoomID = channel
 		res.Messages = append(res.Messages, m)
 	}
 	return res, nil

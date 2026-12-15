@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -210,16 +211,10 @@ func TestConnectionsOpen(t *testing.T) {
 }
 
 func TestConversationsList(t *testing.T) {
-	var f *apiFake
-	f = newAPIFake(t, func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Types  string `json:"types"`
-			Cursor string `json:"cursor"`
-			Limit  int    `json:"limit"`
-		}
-		_ = json.Unmarshal(f.body("conversations.list"), &body)
-		if body.Cursor != "" || body.Types != "public_channel,private_channel" || body.Limit != 100 {
-			t.Errorf("params = %+v", body)
+	f := newAPIFake(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("cursor") != "" || q.Get("types") != "public_channel,private_channel" || q.Get("limit") != "100" {
+			t.Errorf("params = %+v", q)
 		}
 		writeJSON(w, 200, map[string]any{
 			"ok": true,
@@ -247,6 +242,37 @@ func TestConversationsList(t *testing.T) {
 	}
 	if res.NextCursor != "cur2" {
 		t.Errorf("NextCursor = %q, want cur2", res.NextCursor)
+	}
+}
+
+func TestConversationsRepliesIncompletePage(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		second string
+		want   string
+	}{
+		{"denied", `{"ok":false,"error":"missing_scope"}`, "missing_scope"},
+		{"stalled", `{"ok":true,"response_metadata":{"next_cursor":"same"}}`, "repeated pagination cursor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			f := newAPIFake(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				switch calls {
+				case 1:
+					io.WriteString(w, `{"ok":true,"messages":[{"ts":"1.1"}],"response_metadata":{"next_cursor":"same"}}`)
+				case 2:
+					io.WriteString(w, tc.second)
+				default:
+					t.Error("continued after pagination failed")
+					http.Error(w, "unexpected page", http.StatusBadRequest)
+				}
+			})
+			msgs, err := f.client().ConversationsReplies(t.Context(), "C1", "1.1", 3)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || len(msgs) != 0 {
+				t.Fatalf("got %v, %v; want no partial thread and %s", msgs, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -394,6 +420,9 @@ func TestConversationsListAllFiltersArchived(t *testing.T) {
 				{"id":"C9","name":"old","is_member":true,"is_archived":true}
 			],"response_metadata":{"next_cursor":"page2"}}`))
 			return
+		}
+		if r.URL.Query().Get("cursor") != "page2" {
+			t.Errorf("missing pagination cursor: %v", r.URL.Query())
 		}
 		w.Write([]byte(`{"ok":true,"channels":[{"id":"C2","name":"more"}]}`))
 	}))

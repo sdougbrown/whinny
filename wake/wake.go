@@ -48,7 +48,9 @@ type Msg struct {
 	Mentions  []string
 	// ReplyTo is the message_id of reply_to, "" when absent.
 	ReplyTo string
-	Embeds  []Embed
+	// ThreadID identifies the thread root when the transport distinguishes threads from replies.
+	ThreadID string
+	Embeds   []Embed
 }
 
 // Self is the bot's own identity.

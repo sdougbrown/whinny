@@ -174,9 +174,10 @@ func App(d Deps) *clicontract.App {
 			},
 			{
 				Name:  "history",
-				Short: "print a room's recent messages",
+				Short: "read recent room messages; on Slack, set thread to a wake's thread_id or a message_id with reply_count to read the conversation before replying",
 				Flags: []clicontract.Flag{
 					{Name: "room", Kind: clicontract.String, Required: true, Usage: "room id or title"},
+					{Name: "thread", Kind: clicontract.String, Usage: "Slack: read the root and replies using a wake's thread_id or a root message_id from history"},
 					{Name: "limit", Kind: clicontract.Int, Default: DefaultHistoryLimit, Usage: fmt.Sprintf("maximum messages to fetch (default %d)", DefaultHistoryLimit)},
 					{Name: "before", Kind: clicontract.String, Usage: "message_id cursor: only messages strictly older than it"},
 					{Name: "since", Kind: clicontract.String, Usage: "message_id cursor: only messages strictly newer than it"},

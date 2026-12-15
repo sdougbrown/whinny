@@ -22,6 +22,10 @@ type ThreadCreator interface {
 	CreateThread(context.Context, CreateThreadParams) (Room, error)
 }
 
+type ThreadReader interface {
+	ThreadHistory(ctx context.Context, params HistoryParams, threadID string) (HistoryResult, error)
+}
+
 type Reactions interface {
 	SetReactions(context.Context, string, []string) error
 }

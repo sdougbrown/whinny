@@ -13,7 +13,7 @@ import (
 // SlackClient is the RoomClient over the Slack Web API: the CLI's send
 // path for the slack transport. It translates the apron-shaped
 // interface to Slack calls: rooms are channels (conversations.list),
-// posts are chat.postMessage, history is conversations.history.
+// posts are chat.postMessage, history is conversations.history or conversations.replies.
 //
 // Slack threads are not rooms: CreateThread is a usage error, and
 // JoinRoom is a no-op (posting to a channel the bot is in needs no
@@ -92,10 +92,22 @@ func (c *SlackClient) History(ctx context.Context, p transport.HistoryParams) (t
 	if err != nil {
 		return transport.HistoryResult{}, err
 	}
-	// Slack returns newest first; the history contract is oldest
+	return c.projectHistory(ctx, res.Messages), nil
+}
+
+func (c *SlackClient) ThreadHistory(ctx context.Context, p transport.HistoryParams, threadID string) (transport.HistoryResult, error) {
+	messages, err := c.api.ConversationsReplies(ctx, p.RoomID, threadID, p.Limit)
+	if err != nil {
+		return transport.HistoryResult{}, err
+	}
+	return c.projectHistory(ctx, messages), nil
+}
+
+func (c *SlackClient) projectHistory(ctx context.Context, messages []slack.Msg) transport.HistoryResult {
+	// Slack returns channel history newest first; the history contract is oldest
 	// first, matching the daemon's slackLink ordering.
-	sort.Slice(res.Messages, func(i, j int) bool {
-		return slack.TSToCursor(res.Messages[i].MessageID) < slack.TSToCursor(res.Messages[j].MessageID)
+	sort.Slice(messages, func(i, j int) bool {
+		return slack.TSToCursor(messages[i].MessageID) < slack.TSToCursor(messages[j].MessageID)
 	})
 	if err := c.resolveSelf(ctx); err != nil {
 		// Attribution is the only thing the identity drives: a
@@ -104,8 +116,8 @@ func (c *SlackClient) History(ctx context.Context, p transport.HistoryParams) (t
 		// attribute as bot:<bot id>.
 		log.Printf("whinny: resolve slack identity: %v", err)
 	}
-	msgs := make([]transport.Message, 0, len(res.Messages))
-	for _, m := range res.Messages {
+	msgs := make([]transport.Message, 0, len(messages))
+	for _, m := range messages {
 		if m.DeletedTS != "" || m.Subtype == "message_deleted" {
 			// A tombstone replaces the message it removes: the id
 			// is the deleted message's ts and the body is nil,
@@ -126,18 +138,20 @@ func (c *SlackClient) History(ctx context.Context, p transport.HistoryParams) (t
 		// filtering works on Slack; per-channel ordering is preserved.
 		from := slack.AuthorID(m.FromUserID, m.BotID, c.selfUserID, c.selfBotID)
 		msg := transport.Message{
-			LogID:     transport.LogID(slack.TSToCursor(m.MessageID)),
-			MessageID: m.MessageID,
-			RoomID:    m.RoomID,
-			From:      transport.From{UserID: from},
-			Body:      &transport.Body{Text: m.Text},
+			LogID:       transport.LogID(slack.TSToCursor(m.MessageID)),
+			MessageID:   m.MessageID,
+			RoomID:      m.RoomID,
+			From:        transport.From{UserID: from},
+			Body:        &transport.Body{Text: m.Text},
+			ReplyCount:  m.ReplyCount,
+			LatestReply: m.LatestReply,
 		}
 		if m.ReplyTo != "" {
 			msg.ReplyTo = &transport.ReplyTo{MessageID: m.ReplyTo}
 		}
 		msgs = append(msgs, msg)
 	}
-	return transport.HistoryResult{Messages: msgs}, nil
+	return transport.HistoryResult{Messages: msgs}
 }
 
 // CreateThread is a usage error: Slack threads are not rooms, so the

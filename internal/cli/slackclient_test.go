@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,19 +48,12 @@ func newFakeSlackAPI(t *testing.T) (*fakeSlackAPI, *slack.Client) {
 			f.mu.Unlock()
 			w.Write([]byte(`{"ok":true,"ts":"1700000000.000100","channel":"` + p.Channel + `"}`))
 		case "/conversations.list":
-			var p struct {
-				Types           string `json:"types"`
-				Cursor          string `json:"cursor"`
-				ExcludeArchived bool   `json:"exclude_archived"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-				t.Errorf("decode list body: %v", err)
-			}
+			q := r.URL.Query()
 			f.mu.Lock()
 			f.lists = append(f.lists, slack.ListParams{
-				Types:           strings.Split(p.Types, ","),
-				Cursor:          p.Cursor,
-				ExcludeArchived: p.ExcludeArchived,
+				Types:           strings.Split(q.Get("types"), ","),
+				Cursor:          q.Get("cursor"),
+				ExcludeArchived: q.Get("exclude_archived") == "true",
 			})
 			f.mu.Unlock()
 			w.Write([]byte(`{"ok":true,"channels":[
@@ -67,6 +61,19 @@ func newFakeSlackAPI(t *testing.T) (*fakeSlackAPI, *slack.Client) {
 				{"id":"C2","name":"random","is_member":false},
 				{"id":"D123","name":"","is_member":false,"is_im":true}
 			]}`))
+		case "/conversations.replies":
+			q := r.URL.Query()
+			if q.Get("channel") != "C1" || q.Get("ts") != "1700000000.000100" {
+				t.Errorf("wrong thread: %v", q)
+			}
+			if q.Get("cursor") == "" {
+				w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1}],"response_metadata":{"next_cursor":"next+"}}`))
+				return
+			}
+			if q.Get("cursor") != "next+" || q.Get("limit") != "1" {
+				t.Errorf("wrong next page: %v", q)
+			}
+			w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000200","thread_ts":"1700000000.000100","text":"answer","user":"U2"}]}`))
 		case "/conversations.history":
 			var p struct {
 				Channel string `json:"channel"`
@@ -164,6 +171,34 @@ func TestSlackClientRoomList(t *testing.T) {
 
 	if !l.ExcludeArchived {
 		t.Fatalf("exclude_archived = false, want true")
+	}
+}
+
+func TestSlackThreadHistory(t *testing.T) {
+	f, api := newFakeSlackAPI(t)
+	f.historyJSON = `{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1,"latest_reply":"1700000000.000200"}]}`
+	history := HistoryHandler(Deps{Client: NewSlackClient(api)})
+	req := inv("history", nil, map[string]string{"room": "general"}, map[string]bool{"json": true})
+	out, err := history(t.Context(), req, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"reply_count":1`) || !strings.Contains(string(data), `"latest_reply":"1700000000.000200"`) {
+		t.Errorf("no thread activity in %s", data)
+	}
+	req.Flags["thread"] = out.([]historyMessage)[0].MessageID
+	req.Ints = map[string]int{"limit": 2}
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := out.([]historyMessage)
+	if len(msgs) != 2 || msgs[0].ReplyTo != "" || msgs[1].ReplyTo != msgs[0].MessageID || msgs[1].Text != "answer" {
+		t.Fatalf("thread = %+v", msgs)
 	}
 }
 

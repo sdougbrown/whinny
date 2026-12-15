@@ -177,6 +177,7 @@ func (l *slackLink) wakeMsg(m slack.Msg) wake.Msg {
 		From:      wake.From{UserID: from},
 		Text:      m.Text,
 		ReplyTo:   m.ReplyTo,
+		ThreadID:  m.ReplyTo,
 		Mentions:  m.Mentions,
 	}
 }
