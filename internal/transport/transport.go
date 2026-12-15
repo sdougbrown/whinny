@@ -26,6 +26,12 @@ type ThreadReader interface {
 	ThreadHistory(ctx context.Context, params HistoryParams, threadID string) (HistoryResult, error)
 }
 
+// ThreadRooms discovers child rooms that the default room list omits.
+type ThreadRooms interface {
+	ListThreads(ctx context.Context, parentRoomID string) (RoomListResult, error)
+	RoomByID(ctx context.Context, roomID string) (Room, bool, error)
+}
+
 type Reactions interface {
 	SetReactions(context.Context, string, []string) error
 }

@@ -40,11 +40,7 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer client.Close()
 		}
-		rooms, err := client.RoomList(ctx, transport.RoomListParams{})
-		if err != nil {
-			return nil, OperationalErrorf("room list: %v", err)
-		}
-		room, err := ResolveRoom(rooms.Joined, rooms.NotJoined, inv.Flags["room"])
+		room, err := historyRoom(ctx, client, inv.Flags["room"])
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +107,23 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		}
 		return strings.TrimSuffix(b.String(), "\n"), nil
 	}
+}
+
+func historyRoom(ctx context.Context, client RoomClient, query string) (transport.Room, error) {
+	if threads, ok := client.(transport.ThreadRooms); ok {
+		room, found, err := threads.RoomByID(ctx, query)
+		if err != nil {
+			return transport.Room{}, OperationalErrorf("room lookup: %v", err)
+		}
+		if found {
+			return room, nil
+		}
+	}
+	rooms, err := client.RoomList(ctx, transport.RoomListParams{})
+	if err != nil {
+		return transport.Room{}, OperationalErrorf("room list: %v", err)
+	}
+	return ResolveRoom(rooms.Joined, rooms.NotJoined, query)
 }
 
 // filterByCursor keeps the messages strictly on one side of the cursor

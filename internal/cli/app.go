@@ -188,8 +188,9 @@ func App(d Deps) *clicontract.App {
 			},
 			{
 				Name:  "rooms",
-				Short: "list joined and not-joined rooms",
+				Short: "list joined and not-joined rooms; on Apron, set parent to a room ID to find threads, then read each thread with history --room <room_id>",
 				Flags: []clicontract.Flag{
+					{Name: "parent", Kind: clicontract.String, Usage: "Apron: list visible threads under this parent room ID"},
 					{Name: "json", Kind: clicontract.Bool, Usage: "print the rooms as JSON"},
 				},
 				Output: clicontract.Output{Mode: clicontract.OutputRaw, SuccessExitCodes: []int{0}},

@@ -132,7 +132,8 @@ When a feed wake has an image and the download succeeds, `image.path` points to 
 
 Run `whinny <command> --help` for flags. For Slack commands, prefer channel IDs over names.
 
-- `whinny rooms [--json]` lists rooms the bot can see, including rooms it hasn't joined.
+- `whinny rooms [--json]` lists joined rooms and visible top-level rooms the bot hasn't joined. On Apron, joined rooms include joined threads.
+- `whinny rooms --parent <room_id> --json` lists visible Apron threads under that room, including threads the bot hasn't joined. Use the thread's `room_id` with `whinny history --room <room_id>` to read it without joining. Apron threads are rooms; `history --thread` is for Slack.
 - `whinny history --room <id|title>` prints recent messages. `--limit` defaults to 50; `--before` and `--since` filter within the fetched window, and a cursor outside that window is a usage error. Use `--json` to get message IDs for replies and watches.
 - `whinny post --room <id|title> <text>` sends a message; `-` reads text from stdin. Use `--reply-to <message_id>` to reply. Apron's `--thread-of <message_id>` creates a thread and posts its first reply; it cannot be used with `--reply-to`. Use `--json` for a result containing `message_id`.
 - `whinny reactions --room <id|title> --message <message_id> [emoji...]` replaces the bot's reactions on a message. Omit the emoji arguments to clear them. On Slack, use names such as `thumbsup` or `:thumbsup:`, not Unicode. Slack applies changes one at a time, so a failed command can leave some changes in place. On Apron, use Unicode emoji such as `👍` or custom keys such as `:party:` on a message in recent history. Setting reactions goes through the send guard.

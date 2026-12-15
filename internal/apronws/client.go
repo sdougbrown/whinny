@@ -351,9 +351,11 @@ func (c *Client) SetReactions(ctx context.Context, messageID string, emojis []st
 
 // RoomListParams is the params for the "room_list" request.
 type RoomListParams struct {
-	Filter      string          `json:"filter,omitempty"`
-	Members     json.RawMessage `json:"members,omitempty"`
-	LatestLogID LogID           `json:"latest_log_id,omitempty"`
+	RoomID       string          `json:"room_id,omitempty"`
+	ParentRoomID string          `json:"parent_room_id,omitempty"`
+	Filter       string          `json:"filter,omitempty"`
+	Members      json.RawMessage `json:"members,omitempty"`
+	LatestLogID  LogID           `json:"latest_log_id,omitempty"`
 }
 
 // Room is a room as reported by room_list and room_set. Fields the
