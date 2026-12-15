@@ -12,6 +12,7 @@
 #      kind=mention wake with the message text reaches the sink
 #   5b. the bot sets a reaction through the CLI send path, the human
 #       reacts to the bot's message; assert a kind=reaction wake
+#   5c. the human starts a thread; the bot discovers and reads it without joining
 #   6. register a watch, the human matches it; assert a kind=watch wake
 #   7. register a second watch that never matches; assert its
 #      kind=watch-expired wake after the ttl
@@ -162,6 +163,28 @@ BOT_MSG_ID="$(printf '%s' "$BOT_POST" | python3 -c 'import json,sys; print(json.
 await_envelope "kind=reaction" 30 "reaction wake"
 grep -q "🎉 from doug-e2e" "$SINK_FILE" || fail "reaction envelope missing the emoji and author"
 log "PASS: reaction wake envelope carries the emoji and the author"
+
+# --- 5c. read an unjoined thread --------------------------------------------
+WHINNY_TOKEN="$HUMAN_TOKEN" WHINNY_DB="$WORK/human.db" "$WORK/whinny" post \
+  --room general --thread-of "$HUMAN_MSG_ID" "roster details" --json >"$WORK/thread.json"
+unjoined_thread() {
+  "$WORK/whinny" rooms --parent general --json | python3 -c '
+import json, sys
+rooms = json.load(sys.stdin)
+target = json.load(open(sys.argv[1]))["room_id"]
+print(next(r["room_id"] for r in rooms["not_joined"]
+           if r["parent_room_id"] == "general" and r["room_id"] == target))
+' "$WORK/thread.json"
+}
+THREAD_ID="$(unjoined_thread)" || fail "bot did not discover the unjoined thread"
+"$WORK/whinny" history --room "$THREAD_ID" --json | python3 -c '
+import json, sys
+messages = json.load(sys.stdin)
+reply = json.load(open(sys.argv[1]))
+sys.exit(not any(m["message_id"] == reply["message_id"] and m["text"] == "roster details" for m in messages))
+' "$WORK/thread.json" || fail "bot could not read the unjoined thread"
+unjoined_thread >/dev/null || fail "reading history changed thread membership"
+log "PASS: bot discovered and read the thread without joining"
 
 # --- 6. watch wake ----------------------------------------------------------
 "$WORK/whinny" watch add --room general --pattern "deploy done" \

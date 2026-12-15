@@ -23,6 +23,7 @@ type (
 	Joiner             = t.Joiner
 	ThreadCreator      = t.ThreadCreator
 	ThreadReader       = t.ThreadReader
+	ThreadRooms        = t.ThreadRooms
 	Reactions          = t.Reactions
 	RoomReactions      = t.RoomReactions
 	Room               = t.Room

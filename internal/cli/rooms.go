@@ -21,8 +21,20 @@ func RoomsHandler(d Deps) clicontract.HandleFunc {
 		if owned {
 			defer client.Close()
 		}
-		res, err := client.RoomList(ctx, transport.RoomListParams{})
+		var res transport.RoomListResult
+		if parent := inv.Flags["parent"]; parent != "" {
+			threads, ok := client.(transport.ThreadRooms)
+			if !ok {
+				return nil, UsageErrorf("rooms: --parent is not supported by this transport")
+			}
+			res, err = threads.ListThreads(ctx, parent)
+		} else {
+			res, err = client.RoomList(ctx, transport.RoomListParams{})
+		}
 		if err != nil {
+			if usage := transportUsageError(err, "room list: "); usage != nil {
+				return nil, usage
+			}
 			return nil, OperationalErrorf("room list: %v", err)
 		}
 		if inv.Bools["json"] {

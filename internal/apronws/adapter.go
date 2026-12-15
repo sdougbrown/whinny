@@ -43,11 +43,43 @@ func Reaction(r ReactionsRecord) transport.ReactionsRecord {
 }
 
 func (c RoomClient) RoomList(ctx context.Context, _ transport.RoomListParams) (transport.RoomListResult, error) {
-	r, err := c.Client.RoomList(ctx, RoomListParams{})
+	return c.listRooms(ctx, RoomListParams{})
+}
+
+func (c RoomClient) ListThreads(ctx context.Context, parentRoomID string) (transport.RoomListResult, error) {
+	return c.listRooms(ctx, RoomListParams{ParentRoomID: parentRoomID})
+}
+
+func (c RoomClient) listRooms(ctx context.Context, p RoomListParams) (transport.RoomListResult, error) {
+	r, err := c.Client.RoomList(ctx, p)
+	var server *Error
+	if errors.As(err, &server) && server.Code == CodeInvalidParams {
+		return transport.RoomListResult{}, &transport.InputError{Message: server.Message}
+	}
 	if err != nil {
 		return transport.RoomListResult{}, err
 	}
 	return transport.RoomListResult{Joined: r.Joined, NotJoined: r.NotJoined}, nil
+}
+
+func (c RoomClient) RoomByID(ctx context.Context, id string) (transport.Room, bool, error) {
+	r, err := c.listRooms(ctx, RoomListParams{RoomID: id})
+	var input *transport.InputError
+	if errors.As(err, &input) {
+		// Apron rejects unknown IDs. The query may still be a joined room title.
+		return transport.Room{}, false, nil
+	}
+	if err != nil {
+		return transport.Room{}, false, err
+	}
+	for _, rooms := range [][]transport.Room{r.Joined, r.NotJoined} {
+		for _, room := range rooms {
+			if room.ID == id {
+				return room, true, nil
+			}
+		}
+	}
+	return transport.Room{}, false, nil
 }
 
 func (c RoomClient) CreateThread(ctx context.Context, p transport.CreateThreadParams) (transport.Room, error) {
