@@ -40,7 +40,9 @@ Add `reactions:read` and `reactions:write` to set or clear Slack reactions. For 
 
 Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` is Apron-only.
 
-To find active threads, run `whinny history --room <channel> --json`. Look for `reply_count` and `latest_reply` on root messages. Pass the root's `message_id` to `whinny history --room <channel> --thread <message_id> --json` to read the root and replies, oldest first. The root counts toward `--limit`. To read the whole thread, set the limit to at least `reply_count` plus one.
+To find active threads, run `whinny history --room <channel> --json`. Look for `reply_count` and `latest_reply` on root messages. Pass the root's `message_id` to `whinny history --room <channel> --thread <message_id> --json`. Whinny fetches every Slack page on each read, applies `--before` and `--since`, then returns the root (if in range) and the newest replies, oldest first. The default limit of 50 fits the root and 49 replies.
+
+If the limit cuts off earlier replies, the first JSON message includes `omitted_replies`. Pass its `next_before` value to `--before` to read the previous page. Keep any `--since` bound. With `--limit 1` and the root in range, only the root fits. Increase the limit to get a reply and a cursor.
 
 When a Slack reply wakes you, use the wake's `room` and `thread_id` to read the conversation before answering. Pass that same `thread_id` to `post --reply-to` to keep the answer in the thread. If the wake came from the root itself, use its `message_id` instead.
 
@@ -134,7 +136,7 @@ Run `whinny <command> --help` for flags. For Slack commands, prefer channel IDs 
 
 - `whinny rooms [--json]` lists joined rooms and visible top-level rooms the bot hasn't joined. On Apron, joined rooms include joined threads.
 - `whinny rooms --parent <room_id> --json` lists visible Apron threads under that room, including threads the bot hasn't joined. Use the thread's `room_id` with `whinny history --room <room_id>` to read it without joining. Apron threads are rooms; `history --thread` is for Slack.
-- `whinny history --room <id|title>` prints recent messages. `--limit` defaults to 50; `--before` and `--since` filter within the fetched window, and a cursor outside that window is a usage error. Use `--json` to get message IDs for replies and watches.
+- `whinny history --room <id|title>` prints recent messages. `--limit` defaults to 50. Without `--thread`, `--before` and `--since` filter within the fetched window, and a cursor outside that window is a usage error. Use `--json` to get message IDs for replies and watches.
 - `whinny post --room <id|title> <text>` sends a message; `-` reads text from stdin. Use `--reply-to <message_id>` to reply. Apron's `--thread-of <message_id>` creates a thread and posts its first reply; it cannot be used with `--reply-to`. Use `--json` for a result containing `message_id`.
 - `whinny reactions --room <id|title> --message <message_id> [emoji...]` replaces the bot's reactions on a message. Omit the emoji arguments to clear them. On Slack, use names such as `thumbsup` or `:thumbsup:`, not Unicode. Slack applies changes one at a time, so a failed command can leave some changes in place. On Apron, use Unicode emoji such as `👍` or custom keys such as `:party:` on a message in recent history. Setting reactions goes through the send guard.
 - `whinny reactions --list --find <substring> --json` searches the emoji catalog by name on either transport. Search ignores case and returns up to 20 matches. Omit `--find` to list the catalog. Slack search includes workspace custom emoji and a small selection of common standard names. Whinny caches the Slack catalog for 24 hours per bot token in `WHINNY_DB`. If the cache is unavailable, Whinny fetches the catalog from Slack.

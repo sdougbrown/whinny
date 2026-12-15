@@ -67,17 +67,20 @@ func newFakeSlackAPI(t *testing.T) (*fakeSlackAPI, *slack.Client) {
 				t.Errorf("wrong thread: %v", q)
 			}
 			if q.Get("cursor") == "" {
-				if q.Get("limit") != "2" {
-					t.Errorf("wrong first page: %v", q)
+				if q.Get("limit") == "" {
+					t.Errorf("missing page size: %v", q)
 				}
-				w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1}],"response_metadata":{"next_cursor":"next+"}}`))
+				w.Write([]byte(`{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":3},
+				{"ts":"1700000000.000150","thread_ts":"1700000000.000100","text":"early","user":"U2"}],"response_metadata":{"next_cursor":"next+"}}`))
 				return
 			}
-			if q.Get("cursor") != "next+" || q.Get("limit") != "1" {
+			if q.Get("cursor") != "next+" {
 				t.Errorf("wrong next page: %v", q)
 			}
 			w.Write([]byte(`{"ok":true,"messages":[
-				{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":1},
+				{"ts":"1700000000.000100","thread_ts":"1700000000.000100","text":"question","user":"U1","reply_count":3},
+				{"ts":"1700000000.000150","thread_ts":"1700000000.000100","text":"early","user":"U2"},
+				{"ts":"1700000000.000175","thread_ts":"1700000000.000100","text":"middle","user":"U2"},
 				{"ts":"1700000000.000200","thread_ts":"1700000000.000100","text":"answer","user":"U2"}
 			]}`))
 		case "/conversations.history":
@@ -205,6 +208,33 @@ func TestSlackThreadHistory(t *testing.T) {
 	msgs := out.([]historyMessage)
 	if len(msgs) != 2 || msgs[0].ReplyTo != "" || msgs[1].ReplyTo != msgs[0].MessageID || msgs[1].Text != "answer" {
 		t.Fatalf("thread = %+v", msgs)
+	}
+	data, err = json.Marshal(msgs[0])
+	if err != nil || !strings.Contains(string(data), `"omitted_replies":2`) || !strings.Contains(string(data), `"next_before":"1700000000.000200"`) {
+		t.Fatalf("page metadata = %s, %v", data, err)
+	}
+	req.Flags["before"] = msgs[1].MessageID
+	req.Ints["limit"] = 3
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs = out.([]historyMessage)
+	if len(msgs) != 3 || msgs[0].Text != "question" || msgs[1].Text != "early" || msgs[2].Text != "middle" {
+		t.Fatalf("older page = %+v", msgs)
+	}
+	delete(req.Flags, "before")
+	req.Flags["since"] = msgs[1].MessageID
+	req.Ints["limit"] = 1
+	req.Bools["json"] = false
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil || !strings.Contains(out.(string), "Earlier replies omitted: 1") || !strings.Contains(out.(string), "--before 1700000000.000200") || strings.Contains(out.(string), "question") {
+		t.Fatalf("since = %v, %v", out, err)
+	}
+	delete(req.Flags, "since")
+	out, err = history(t.Context(), req, io.Discard)
+	if err != nil || !strings.Contains(out.(string), "Earlier replies omitted: 3") || !strings.Contains(out.(string), "question") || strings.Contains(out.(string), "--before") {
+		t.Fatalf("root only = %v, %v", out, err)
 	}
 }
 
