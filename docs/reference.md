@@ -40,6 +40,10 @@ Add `reactions:read` and `reactions:write` to set or clear Slack reactions. For 
 
 Whinny uses Slack channel IDs as room IDs and Slack message timestamps (`ts`) as message IDs. On Slack, `whinny post --reply-to` takes the thread root timestamp. `--thread-of` is Apron-only.
 
+To find active threads, run `whinny history --room <channel> --json`. Look for `reply_count` and `latest_reply` on root messages. Pass the root's `message_id` to `whinny history --room <channel> --thread <message_id> --json` to read the root and replies, oldest first. The root counts toward `--limit`. To read the whole thread, set the limit to at least `reply_count` plus one.
+
+When a Slack reply wakes you, use the wake's `room` and `thread_id` to read the conversation before answering. Pass that same `thread_id` to `post --reply-to` to keep the answer in the thread. If the wake came from the root itself, use its `message_id` instead.
+
 The Slack transport wakes on replies to a bot's thread root, not to its replies elsewhere in the thread. Slack delete records omit the author, so Whinny cannot attribute a reply to a deleted message from the delete record. Reaction wakes come from live Slack events; history catch-up does not replay reactions. If Slack omits the target author and Whinny cannot find it in its cache or recent history, the reaction does not wake the bot. Duplicate detection does not survive a daemon restart. Slack does not use the ambient classifier.
 
 Live group direct messages can produce wakes, but the Slack bot-token room listing omits them. Don't rely on room lookup or catch-up for those conversations. More generally, incoming events and history catch-up do not guarantee a wake for every message.
@@ -113,6 +117,7 @@ Feed `text` still contains the complete envelope. Use `data` to read wake metada
 | --- | --- | --- |
 | `kind` | All wakes | `mention`, `reply`, `watch`, `ambient`, `reaction`, or `watch-expired`. |
 | `room`, `message_id` | Message and reaction wakes | The room ID and triggering message ID. |
+| `thread_id` | Slack message wakes inside a thread | The root message ID for `history --thread` and `post --reply-to`. |
 | `from` | Message and reaction wakes | The sender's transport user ID. For reactions, this is the first remaining sender. |
 | `name` | When the sender's name is known | The readable name from the header. |
 | `trust` | Message and reaction wakes | `owner`, `other`, or `bot`, as in the header. |

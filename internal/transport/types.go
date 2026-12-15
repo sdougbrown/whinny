@@ -44,7 +44,9 @@ type Message struct {
 	// Body is nil for a delete tombstone.
 	Body *Body `json:"body"`
 	// ReplyTo, when present, links the message to the one it replies to.
-	ReplyTo *ReplyTo `json:"reply_to"`
+	ReplyTo     *ReplyTo `json:"reply_to"`
+	ReplyCount  int      `json:"reply_count,omitempty"`
+	LatestReply string   `json:"latest_reply,omitempty"`
 	// Deleted is set on a delete tombstone.
 	Deleted bool `json:"deleted"`
 	// Ext is nil for a delete tombstone.

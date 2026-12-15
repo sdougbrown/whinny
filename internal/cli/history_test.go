@@ -25,6 +25,14 @@ func historyDeps() (Deps, *fakeClient) {
 	return testDeps(c), c
 }
 
+func TestHistoryUnsupportedThread(t *testing.T) {
+	d, _ := historyDeps()
+	_, err := HistoryHandler(d)(t.Context(), inv("history", nil, map[string]string{"room": "r1", "thread": "m1"}, nil), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--thread") {
+		t.Fatalf("expected unsupported --thread, got %v", err)
+	}
+}
+
 func TestHistorySinceFilter(t *testing.T) {
 	d, _ := historyDeps()
 	res, err := HistoryHandler(d)(context.Background(),

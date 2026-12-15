@@ -22,7 +22,9 @@ type Msg struct {
 	BotID      string
 	Text       string
 	// ReplyTo is the thread parent ts.
-	ReplyTo string
+	ReplyTo     string
+	ReplyCount  int
+	LatestReply string
 	// Subtype is Slack's message subtype ("" for plain messages).
 	Subtype string
 	// Mentions is the <@USERID> user ids parsed from Text (nil when
@@ -46,14 +48,16 @@ type Message = Msg
 // wireMessage is a Slack message event as delivered by Socket Mode or
 // conversations.history.
 type wireMessage struct {
-	Type     string `json:"type"`
-	Channel  string `json:"channel"`
-	User     string `json:"user"`
-	BotID    string `json:"bot_id"`
-	Text     string `json:"text"`
-	TS       string `json:"ts"`
-	ThreadTS string `json:"thread_ts"`
-	Subtype  string `json:"subtype"`
+	Type        string `json:"type"`
+	Channel     string `json:"channel"`
+	User        string `json:"user"`
+	BotID       string `json:"bot_id"`
+	Text        string `json:"text"`
+	TS          string `json:"ts"`
+	ThreadTS    string `json:"thread_ts"`
+	ReplyCount  int    `json:"reply_count"`
+	LatestReply string `json:"latest_reply"`
+	Subtype     string `json:"subtype"`
 	// Edited is present (non-null) on messages edited in place, e.g. in
 	// history responses.
 	Edited json.RawMessage `json:"edited"`
@@ -126,15 +130,17 @@ func decodeWire(w wireMessage) Msg {
 		replyTo = ""
 	}
 	return Msg{
-		RoomID:     w.Channel,
-		MessageID:  w.TS,
-		FromUserID: w.User,
-		BotID:      w.BotID,
-		Text:       w.Text,
-		ReplyTo:    replyTo,
-		Subtype:    w.Subtype,
-		Mentions:   ParseMentions(w.Text),
-		ImageURL:   imageURL(w.Files, w.Attachments),
+		RoomID:      w.Channel,
+		MessageID:   w.TS,
+		FromUserID:  w.User,
+		BotID:       w.BotID,
+		Text:        w.Text,
+		ReplyTo:     replyTo,
+		ReplyCount:  w.ReplyCount,
+		LatestReply: w.LatestReply,
+		Subtype:     w.Subtype,
+		Mentions:    ParseMentions(w.Text),
+		ImageURL:    imageURL(w.Files, w.Attachments),
 	}
 }
 

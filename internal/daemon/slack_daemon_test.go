@@ -143,7 +143,7 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 	}
 
 	deliveryIndex := 0
-	assertDelivery := func(wantText, wantTrust string) {
+	assertDelivery := func(wantText, wantTrust string) Envelope {
 		t.Helper()
 		select {
 		case <-dlv.nowc:
@@ -158,6 +158,7 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 		if env.From != "U1" || !strings.Contains(header, ` kind=mention `) || !strings.Contains(header, ` from=U1 `) || !strings.Contains(header, ` name="Named Owner" trust=`+wantTrust+"]") || !strings.Contains(env.Text, wantText) {
 			t.Errorf("delivery = %+v, want mention %q from U1, name Named Owner, trust %s", env, wantText, wantTrust)
 		}
+		return env
 	}
 	assertDelivery("history owner", "owner")
 	assertDelivery("history bot", "bot")
@@ -180,8 +181,12 @@ func TestSlackSelfIDReachesDaemon(t *testing.T) {
 	ws.push(t, conn, "e2", map[string]any{
 		"type": "app_mention", "channel": "C1", "user": "U1",
 		"text": "<@U9> do the thing", "ts": "1700000000.000200",
+		"thread_ts": "1700000000.000050",
 	})
-	assertDelivery("do the thing", "owner")
+	env := assertDelivery("do the thing", "owner")
+	if env.Data["thread_id"] != "1700000000.000050" || !strings.Contains(env.Text, " thread_id=1700000000.000050") {
+		t.Errorf("missing thread root: %+v", env)
+	}
 	ws.push(t, conn, "e3", map[string]any{
 		"type": "app_mention", "channel": "C1", "user": "U1", "bot_id": "B2",
 		"text": "<@U9> live bot", "ts": "1700000000.000300",

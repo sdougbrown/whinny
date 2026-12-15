@@ -16,14 +16,16 @@ const DefaultHistoryLimit = 50
 
 // historyMessage is one history message's JSON projection.
 type historyMessage struct {
-	MessageID string                  `json:"message_id"`
-	LogID     int64                   `json:"log_id"`
-	RoomID    string                  `json:"room_id"`
-	From      transport.From          `json:"from"`
-	Text      string                  `json:"text"`
-	ReplyTo   string                  `json:"reply_to,omitempty"`
-	Deleted   bool                    `json:"deleted,omitempty"`
-	Reactions []transport.ReactionSet `json:"reactions,omitempty"`
+	MessageID   string                  `json:"message_id"`
+	LogID       int64                   `json:"log_id"`
+	RoomID      string                  `json:"room_id"`
+	From        transport.From          `json:"from"`
+	Text        string                  `json:"text"`
+	ReplyTo     string                  `json:"reply_to,omitempty"`
+	ReplyCount  int                     `json:"reply_count,omitempty"`
+	LatestReply string                  `json:"latest_reply,omitempty"`
+	Deleted     bool                    `json:"deleted,omitempty"`
+	Reactions   []transport.ReactionSet `json:"reactions,omitempty"`
 }
 
 // HistoryHandler runs `whinny history`: it resolves the room, fetches
@@ -50,7 +52,17 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 		if limit <= 0 {
 			limit = DefaultHistoryLimit
 		}
-		h, err := client.History(ctx, transport.HistoryParams{RoomID: room.ID, Limit: limit})
+		params := transport.HistoryParams{RoomID: room.ID, Limit: limit}
+		var h transport.HistoryResult
+		if thread := inv.Flags["thread"]; thread != "" {
+			reader, ok := client.(transport.ThreadReader)
+			if !ok {
+				return nil, UsageErrorf("history: --thread is not supported by this transport")
+			}
+			h, err = reader.ThreadHistory(ctx, params, thread)
+		} else {
+			h, err = client.History(ctx, params)
+		}
 		if err != nil {
 			return nil, OperationalErrorf("history: %v", err)
 		}
@@ -86,6 +98,9 @@ func HistoryHandler(d Deps) clicontract.HandleFunc {
 				text = m.Body.Text
 			}
 			fmt.Fprintf(&b, "%s: %s\n", from, text)
+			if m.ReplyCount > 0 {
+				fmt.Fprintf(&b, "  thread_id=%s reply_count=%d\n", m.MessageID, m.ReplyCount)
+			}
 			for _, set := range reactions[m.MessageID] {
 				who := set.From.Name
 				if who == "" {
@@ -126,11 +141,13 @@ func filterByCursor(msgs []transport.Message, cursorID string, newer bool) ([]tr
 
 func projectMessage(m transport.Message, reactions []transport.ReactionSet) historyMessage {
 	out := historyMessage{
-		MessageID: m.MessageID,
-		LogID:     int64(m.LogID),
-		RoomID:    m.RoomID,
-		From:      m.From,
-		Deleted:   m.Deleted,
+		MessageID:   m.MessageID,
+		LogID:       int64(m.LogID),
+		RoomID:      m.RoomID,
+		From:        m.From,
+		Deleted:     m.Deleted,
+		ReplyCount:  m.ReplyCount,
+		LatestReply: m.LatestReply,
 	}
 	if m.Body != nil {
 		out.Text = m.Body.Text

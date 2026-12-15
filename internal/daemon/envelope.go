@@ -71,6 +71,9 @@ func BuildEnvelope(d wake.Decision, msg wake.Msg) Envelope {
 	h.field("room", msg.RoomID)
 	h.field("from", msg.From.UserID)
 	h.field("message_id", msg.MessageID)
+	if msg.ThreadID != "" {
+		h.field("thread_id", msg.ThreadID)
+	}
 	return h.envelope(msg.Text, msg.From.UserID)
 }
 

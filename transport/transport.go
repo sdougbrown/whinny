@@ -22,6 +22,7 @@ type (
 	ImageFetcher       = t.ImageFetcher
 	Joiner             = t.Joiner
 	ThreadCreator      = t.ThreadCreator
+	ThreadReader       = t.ThreadReader
 	Reactions          = t.Reactions
 	RoomReactions      = t.RoomReactions
 	Room               = t.Room
