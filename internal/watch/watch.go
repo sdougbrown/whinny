@@ -11,6 +11,9 @@ package watch
 // explicit owner: the resident daemon acts on it.
 const DefaultOwner = "resident"
 
+// MaxTTLSeconds is the hard cap on a watch TTL (7d).
+const MaxTTLSeconds = 604800
+
 // Kind discriminates a watch's kind.
 type Kind string
 

@@ -21,7 +21,7 @@ const (
 	// DefaultTTLSeconds is the default watch TTL (24h).
 	DefaultTTLSeconds = 86400
 	// MaxTTLSeconds is the hard cap on a watch TTL (7d).
-	MaxTTLSeconds = 604800
+	MaxTTLSeconds = watch.MaxTTLSeconds
 )
 
 // ErrInvalidWatch is returned by Validate and AddWatch when the watch is
@@ -63,6 +63,12 @@ func Validate(w Watch) error {
 // capped at now + MaxTTLSeconds: a future CreatedAt is honored but never
 // yields an expiry beyond the cap. The stored watch is returned.
 func (s *Store) AddWatch(ctx context.Context, w Watch, ttl int, now time.Time) (Watch, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return addWatch(ctx, s.db, w, ttl, now)
+}
+
+func addWatch(ctx context.Context, db executor, w Watch, ttl int, now time.Time) (Watch, error) {
 	if ttl <= 0 {
 		return Watch{}, fmt.Errorf("%w: ttl_s must be > 0", ErrInvalidWatch)
 	}
@@ -90,13 +96,35 @@ func (s *Store) AddWatch(ctx context.Context, w Watch, ttl int, now time.Time) (
 	if w.Once == nil || *w.Once {
 		once = 1
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, err := s.db.ExecContext(ctx,
+	_, err := db.ExecContext(ctx,
 		`INSERT INTO watches (id, room_id, owner, kind, from_user, pattern, thread_id, reply_to, note, once, ttl_s, created_at, expires_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		w.ID, w.RoomID, w.Owner, w.Kind, w.FromUser, w.Pattern, w.ThreadID, w.ReplyTo, w.Note, once, ttl, w.CreatedAt, w.ExpiresAt)
 	return w, err
+}
+
+// Subscribe refreshes policy-managed follows. A nil Once keeps the default
+// behavior of creating a separate one-shot subscription for each post.
+func (s *Store) Subscribe(ctx context.Context, w Watch, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return subscribe(ctx, s.db, w, now)
+}
+
+func subscribe(ctx context.Context, db executor, w Watch, now time.Time) error {
+	ttl := int(w.ExpiresAt - now.Unix())
+	if w.Once != nil {
+		result, err := db.ExecContext(ctx, `UPDATE watches SET expires_at=?, ttl_s=?, once=?
+ WHERE room_id=? AND thread_id=? AND kind=? AND owner=?`, w.ExpiresAt, ttl, *w.Once, w.RoomID, w.ThreadID, w.Kind, w.Owner)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+	}
+	_, err := addWatch(ctx, db, w, ttl, now)
+	return err
 }
 
 // GetWatch returns the watch with id, or ErrNotFound.

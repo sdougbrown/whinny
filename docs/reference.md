@@ -189,7 +189,7 @@ whinny daemon --mode resident --deliver resume --exec-cmd /usr/local/bin/resume-
 
 ### One-shot and transient agents
 
-A shared daemon can watch on behalf of several transient runs. It processes watches with owner callbacks rather than applying the resident wake policy. Tell Whinny which executable to invoke when you register the watch:
+A shared daemon can watch on behalf of several transient runs. It ignores transport wake triggers and dispatches only matching watches with owner callbacks. For unordered messages, a failed event ID write after dispatch can cause a repeated callback on redelivery. Tell Whinny which executable to invoke when you register the watch:
 
 ```sh
 whinny daemon --mode shared --deliver feed

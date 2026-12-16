@@ -59,6 +59,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // schema is the full migration set. Every statement is idempotent, so
 // re-running it on an existing database is a no-op.
 const schema = `
+CREATE TABLE IF NOT EXISTS seen_events (event_id TEXT PRIMARY KEY, room_id TEXT NOT NULL, seen_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS watches (
   id TEXT PRIMARY KEY,
   room_id TEXT NOT NULL,

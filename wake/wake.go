@@ -189,6 +189,15 @@ func Evaluate(ctx context.Context, in In) Decision {
 	return Decision{}
 }
 
+// EvaluateWatches evaluates only watches, even when a mention also matches.
+func EvaluateWatches(_ context.Context, in In) Decision {
+	hits := matchWatches(in.Msg, in.Self, in.Watches)
+	if len(hits) == 0 {
+		return Decision{}
+	}
+	return watchDecision(hits)
+}
+
 // watchDecision builds the decision for a fired set of watch hits.
 func watchDecision(hits []WatchHit) Decision {
 	return Decision{
