@@ -62,6 +62,22 @@ func TestLinkReactionTrust(t *testing.T) {
 	}
 }
 
+func TestLinkBotTrustSkipsReactionWake(t *testing.T) {
+	link, h := startLinkHarness(t, baseCfg(), nil)
+	defer h.stop(t)
+	link.push(LinkEvent{
+		Kind: KindReaction, RoomID: "r1", Cursor: 1, ReactionAuthorID: "u9", Trust: "bot",
+		Rec: &transport.ReactionsRecord{
+			RoomID: "r1", MessageID: "m",
+			Reactions: []transport.ReactionSet{{From: transport.From{UserID: "alice"}, Emojis: []string{"ok"}}},
+		},
+	})
+	link.push(msgEvent("r1", "alice", "done", 2, "u9"))
+	if env := h.dlv.wait(t).env; env.Data["kind"] != "mention" {
+		t.Fatalf("unexpected wake: %+v", env)
+	}
+}
+
 func TestSenderMetadata(t *testing.T) {
 	cfg := Config{Owner: "Uowner", Peers: wake.Peers{"Ubot": {Name: "Build Bot", IsBot: true}, "Uhuman": {Name: "Peer Human"}}}
 	cases := []struct {

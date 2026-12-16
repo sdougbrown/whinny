@@ -413,7 +413,7 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 // target author comes from the event or the reply-author cache. Watches
 // never match reactions, so this path is resident-only.
 func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
-	if d.cfg.Mode == ModeShared || ev.Rec == nil {
+	if d.cfg.Mode == ModeShared || ev.Rec == nil || ev.Trust == transport.TrustBot {
 		return
 	}
 	// Only sets by someone outside the firebreak can wake: the bot's
