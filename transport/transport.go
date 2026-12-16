@@ -6,6 +6,9 @@ import t "github.com/sdougbrown/whinny/internal/transport"
 const (
 	KindMessage  = t.KindMessage
 	KindReaction = t.KindReaction
+	TrustOwner   = t.TrustOwner
+	TrustOther   = t.TrustOther
+	TrustBot     = t.TrustBot
 )
 
 type (

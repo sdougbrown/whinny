@@ -29,6 +29,12 @@ type Link interface {
 	Rooms(ctx context.Context) ([]RoomRef, error)
 }
 
+const (
+	TrustOwner = "owner"
+	TrustOther = "other"
+	TrustBot   = "bot"
+)
+
 // LinkEvent is one inbound event from a Link. Cursor is the transport's
 // monotonic position for the message (apron log_id, Slack ts in
 // microseconds); the daemon stores it as the room cursor for dedupe
@@ -43,7 +49,10 @@ type LinkEvent struct {
 	// ReactionAuthorID is the reacted-to message's author, when supplied.
 	ReactionAuthorID string
 	FromBot          bool
-	LiveEdit         bool
+	// Trust is the transport's authoritative sender label: TrustOwner,
+	// TrustOther, or TrustBot. Leave it empty for local derivation.
+	Trust    string
+	LiveEdit bool
 	// ImageURL is the first image attachment's URL, "" when none.
 	ImageURL string
 	// Rec is the full reaction-set record on a KindReaction event.

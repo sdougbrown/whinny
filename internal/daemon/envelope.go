@@ -106,17 +106,19 @@ func ReactionEnvelope(rec transport.ReactionsRecord) Envelope {
 	return h.envelope(b.String(), from)
 }
 
-func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool) Envelope {
+func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool, supplied ...string) Envelope {
 	peer := c.Peers[from.UserID]
 	name := from.Name
 	if name == "" {
 		name = peer.Name
 	}
-	trust := "other"
-	if fromBot || peer.IsBot {
-		trust = "bot"
+	trust := transport.TrustOther
+	if len(supplied) > 0 && supplied[0] != "" {
+		trust = supplied[0]
+	} else if fromBot || peer.IsBot {
+		trust = transport.TrustBot
 	} else if from.UserID != "" && c.Owner != "" && from.UserID == c.Owner {
-		trust = "owner"
+		trust = transport.TrustOwner
 	}
 	i := strings.IndexByte(env.Text, '\n')
 	if i > 0 && env.Text[i-1] == ']' {
@@ -130,15 +132,16 @@ func (c Config) senderEnvelope(env Envelope, from wake.From, fromBot bool) Envel
 	return env
 }
 
-func (c Config) reactionEnvelope(rec transport.ReactionsRecord) Envelope {
+func (c Config) reactionEnvelope(rec transport.ReactionsRecord, supplied ...string) Envelope {
 	first := rec.Reactions[0].From
 	for _, set := range rec.Reactions[1:] {
 		if set.From.UserID != first.UserID {
 			c.Owner = ""
+			supplied = nil
 			break
 		}
 	}
-	return c.senderEnvelope(ReactionEnvelope(rec), wake.From{UserID: first.UserID, Name: first.Name}, false)
+	return c.senderEnvelope(ReactionEnvelope(rec), wake.From{UserID: first.UserID, Name: first.Name}, false, supplied...)
 }
 
 // ExpiryEnvelope builds the wake envelope for a watch that expired
