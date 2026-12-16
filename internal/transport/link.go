@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sdougbrown/whinny/internal/store"
+	"github.com/sdougbrown/whinny/internal/watch"
 	"github.com/sdougbrown/whinny/wake"
 )
 
@@ -13,7 +13,7 @@ import (
 // as messages.
 const KindMessage = "message"
 
-const MaxWatchTTLSeconds = store.MaxTTLSeconds
+const MaxWatchTTLSeconds = watch.MaxTTLSeconds
 
 // ErrInvalidEvent identifies an unordered message missing its event ID.
 var ErrInvalidEvent = errors.New("transport: unordered message requires EventID")

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -141,5 +142,31 @@ func TestUnordered(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type countingLink struct {
+	*fakeLink
+	replays int
+}
+
+func (c *countingLink) Replay(ctx context.Context, roomID string, after int64, limit int) ([]LinkEvent, error) {
+	c.replays++
+	return c.fakeLink.Replay(ctx, roomID, after, limit)
+}
+
+func TestUnorderedSeenSkipsAuthorLookup(t *testing.T) {
+	ctx := t.Context()
+	d, _ := testDaemon(t)
+	ev := msgEvent("r1", "doug", "reply", 10)
+	ev.Msg.ReplyTo = "5"
+	ev.EventID = "a"
+	ev.Unordered = true
+	d.handleEvent(ctx, ev, true)
+	link := &countingLink{fakeLink: newFakeLink()}
+	d.link, d.hist = link, newHistoryCache(link)
+	d.handleEvent(ctx, ev, true)
+	if link.replays != 0 {
+		t.Fatalf("redelivered event made %d history calls", link.replays)
 	}
 }

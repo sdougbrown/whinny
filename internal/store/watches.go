@@ -21,7 +21,7 @@ const (
 	// DefaultTTLSeconds is the default watch TTL (24h).
 	DefaultTTLSeconds = 86400
 	// MaxTTLSeconds is the hard cap on a watch TTL (7d).
-	MaxTTLSeconds = 604800
+	MaxTTLSeconds = watch.MaxTTLSeconds
 )
 
 // ErrInvalidWatch is returned by Validate and AddWatch when the watch is

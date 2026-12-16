@@ -354,6 +354,7 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 
 func (d *daemon) handleMessage(ctx context.Context, ev LinkEvent, subscribe bool) (bool, error) {
 	if ev.Unordered && ev.EventID == "" {
+		log.Printf("daemon: drop unordered event in %s: %v", ev.RoomID, transport.ErrInvalidEvent)
 		return false, transport.ErrInvalidEvent
 	}
 	// Resolve outside procMu only when the local reply trigger is enabled.
@@ -361,8 +362,11 @@ func (d *daemon) handleMessage(ctx context.Context, ev LinkEvent, subscribe bool
 	var authorOK bool
 	var authorErr error
 	if d.cfg.Mode == ModeResident && !ev.WatchOnly && !validWake(ev.Wake) && ev.Msg.ReplyTo != "" && ev.Msg.From.UserID != d.cfg.Self.UserID {
-		lookup := ev.Unordered
-		if !lookup {
+		var lookup bool
+		if ev.Unordered {
+			seen, err := d.store.Seen(ctx, ev.EventID)
+			lookup = err != nil || !seen
+		} else {
 			cursor, err := d.store.GetCursor(ctx, ev.RoomID)
 			lookup = err != nil || ev.Cursor > cursor
 		}
