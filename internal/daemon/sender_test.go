@@ -62,6 +62,25 @@ func TestLinkReactionTrust(t *testing.T) {
 	}
 }
 
+func TestLinkFilteredReactionTrust(t *testing.T) {
+	cfg := baseCfg()
+	link, h := startLinkHarness(t, cfg, nil)
+	defer h.stop(t)
+	link.push(LinkEvent{
+		Kind: KindReaction, RoomID: "r1", Cursor: 1, ReactionAuthorID: "u9", Trust: transport.TrustOwner,
+		Rec: &transport.ReactionsRecord{
+			RoomID: "r1", MessageID: "m",
+			Reactions: []transport.ReactionSet{
+				{From: transport.From{UserID: cfg.Self.UserID}, Emojis: []string{"ok"}},
+				{From: transport.From{UserID: "bob"}, Emojis: []string{"ok"}},
+			},
+		},
+	})
+	if env := h.dlv.wait(t).env; env.From != "bob" || env.Data["trust"] != "other" {
+		t.Fatalf("filtered reaction = %+v", env)
+	}
+}
+
 func TestLinkBotTrustSkipsReactionWake(t *testing.T) {
 	link, h := startLinkHarness(t, baseCfg(), nil)
 	defer h.stop(t)

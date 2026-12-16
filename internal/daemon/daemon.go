@@ -427,6 +427,10 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 	var sets []transport.ReactionSet
 	for _, s := range ev.Rec.Reactions {
 		if s.From.UserID == d.cfg.Self.UserID || d.isPeer(s.From.UserID) {
+			// An event-wide owner label may belong to the filtered reactor.
+			if ev.Trust == transport.TrustOwner {
+				ev.Trust = transport.TrustOther
+			}
 			continue
 		}
 		sets = append(sets, s)
