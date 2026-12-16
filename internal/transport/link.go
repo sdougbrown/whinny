@@ -57,6 +57,12 @@ type LinkEvent struct {
 	ImageURL string
 	// Rec is the full reaction-set record on a KindReaction event.
 	Rec *ReactionsRecord
+	// Handled, if set, is called exactly once by the daemon for each live
+	// or replayed event, including duplicates, filtered and unknown events.
+	// Nil means the wake is durable or none was needed; shared mode instead
+	// reports completion after all direct dispatch attempts. On error, do
+	// not acknowledge upstream; redeliver before advancing the room cursor.
+	Handled func(error)
 }
 
 // RoomRef is one room the bot is in.

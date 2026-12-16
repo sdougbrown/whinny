@@ -320,13 +320,31 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 		log.Printf("daemon: unknown sender trust %q, using other", ev.Trust)
 		ev.Trust = transport.TrustOther
 	}
-	if ev.Kind == KindReaction {
-		d.handleReaction(ctx, ev)
-		return
+	var flush bool
+	var err error
+	if ev.Handled != nil {
+		err = ctx.Err()
 	}
-	if ev.Kind != KindMessage {
-		return
+	if err == nil {
+		switch ev.Kind {
+		case KindReaction:
+			flush, err = d.handleReaction(ctx, ev)
+		case KindMessage:
+			flush, err = d.handleMessage(ctx, ev, subscribe)
+		}
 	}
+	if ev.Handled != nil {
+		if err == nil && !flush {
+			err = ctx.Err()
+		}
+		ev.Handled(err)
+	}
+	if flush {
+		d.flushQueue(ctx)
+	}
+}
+
+func (d *daemon) handleMessage(ctx context.Context, ev LinkEvent, subscribe bool) (bool, error) {
 	// Pre-resolve the reply target's author outside procMu (see the
 	// comment above), only when the resident evaluation will need it:
 	// resident mode (a shared daemon never wakes on replies), a
@@ -344,14 +362,12 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 		}
 	}
 	d.procMu.Lock()
-	deliveries, flush := d.processEvent(ctx, ev, subscribe, author, authorOK, authorErr)
+	deliveries, flush, err := d.processEvent(ctx, ev, subscribe, author, authorOK, authorErr)
 	d.procMu.Unlock()
 	for _, h := range deliveries {
 		d.deliverShared(ctx, h)
 	}
-	if flush {
-		d.flushQueue(ctx)
-	}
+	return flush, err
 }
 
 // processEvent runs one event's cursor check-then-act dedupe,
@@ -361,7 +377,7 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 // shared-mode deliveries owed (the caller delivers them after
 // releasing procMu) and whether a queue flush is owed (a resident wake
 // was enqueued).
-func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool, author string, authorOK bool, authorErr error) (deliveries []sharedHit, flush bool) {
+func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool, author string, authorOK bool, authorErr error) (deliveries []sharedHit, flush bool, err error) {
 	m := ev.Msg
 	if d.observeReply != nil && m.ReplyTo != "" && m.From.UserID != d.cfg.Self.UserID &&
 		!ev.FromBot && !ev.LiveEdit && !d.isPeer(m.From.UserID) && m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
@@ -389,13 +405,20 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 	if err != nil {
 		log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
 	} else if ev.Cursor <= cursor {
-		return nil, false
+		return nil, false, nil
 	}
 	// Feed the reply-author cache as events stream past, so a later
 	// reply to this message resolves without a History call.
 	d.hist.feed(m.MessageID, ev.RoomID, m.From.UserID)
-	if err := d.store.SetCursor(ctx, ev.RoomID, ev.Cursor); err != nil {
-		log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
+	// An opted-in transport must be able to retry a failed enqueue.
+	if ev.Handled == nil {
+		d.advanceCursor(ctx, ev)
+	} else {
+		defer func() {
+			if err == nil {
+				d.advanceCursor(ctx, ev)
+			}
+		}()
 	}
 	// The bot's own posts arm thread subscriptions and are never
 	// evaluated against the policy: no self-wake loops.
@@ -403,12 +426,13 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 		if subscribe && m.ReplyTo != "" {
 			d.subscribeOwnThread(ctx, ev.RoomID, m.ReplyTo)
 		}
-		return nil, false
+		return nil, false, nil
 	}
 	if d.cfg.Mode == ModeShared {
-		return d.handleSharedLocked(ctx, ev), false
+		return d.handleSharedLocked(ctx, ev), false, nil
 	}
-	return nil, d.handleResidentLocked(ctx, ev, author, authorOK, authorErr)
+	flush, err = d.handleResidentLocked(ctx, ev, author, authorOK, authorErr)
+	return nil, flush, err
 }
 
 // handleReaction wakes for a human reaction on the bot's own message.
@@ -416,9 +440,9 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 // message cursor; other events use the transport's room cursor. The
 // target author comes from the event or the reply-author cache. Watches
 // never match reactions, so this path is resident-only.
-func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
+func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) (bool, error) {
 	if d.cfg.Mode == ModeShared || ev.Rec == nil || ev.Trust == transport.TrustBot {
-		return
+		return false, nil
 	}
 	// Only sets by someone outside the firebreak can wake: the bot's
 	// own reaction sets (its own acks) never do, and a peer bot's
@@ -436,7 +460,7 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 		sets = append(sets, s)
 	}
 	if len(sets) == 0 {
-		return
+		return false, nil
 	}
 	// Check for duplicates before a possible network author lookup.
 	if ev.EventID != "" {
@@ -444,14 +468,14 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 		_, seen := d.reactionEvents[ev.EventID]
 		d.procMu.Unlock()
 		if seen {
-			return
+			return false, nil
 		}
 	} else {
 		cursor, err := d.store.GetCursor(ctx, ev.RoomID)
 		if err != nil {
 			log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
 		} else if ev.Cursor <= cursor {
-			return
+			return false, nil
 		}
 	}
 	author := ev.ReactionAuthorID
@@ -460,11 +484,11 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 		var err error
 		author, ok, err = d.lookupAuthor(ctx, ev.RoomID, ev.Rec.MessageID)
 		if err != nil || !ok {
-			return
+			return false, nil
 		}
 	}
 	if author != d.cfg.Self.UserID {
-		return
+		return false, nil
 	}
 	// The envelope carries only the sets that passed the firebreak, so
 	// the wake never names the bot's own (or a peer's) set.
@@ -475,7 +499,7 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 	if ev.EventID != "" {
 		if _, seen := d.reactionEvents[ev.EventID]; seen {
 			d.procMu.Unlock()
-			return
+			return false, nil
 		}
 	} else {
 		cursor, err := d.store.GetCursor(ctx, ev.RoomID)
@@ -483,22 +507,22 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 			log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
 		} else if ev.Cursor <= cursor {
 			d.procMu.Unlock()
-			return
+			return false, nil
 		}
-		if err := d.store.SetCursor(ctx, ev.RoomID, ev.Cursor); err != nil {
-			log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
+		if ev.Handled == nil {
+			d.advanceCursor(ctx, ev)
 		}
 	}
 	payload, err := encodePayload(d.cfg.reactionEnvelope(rec, ev.Trust))
 	if err != nil {
 		log.Printf("daemon: encode wake: %v", err)
 		d.procMu.Unlock()
-		return
+		return false, err
 	}
 	if _, err := d.store.EnqueueWake(ctx, store.Wake{Agent: d.cfg.Agent, Payload: payload}, d.now()); err != nil {
 		log.Printf("daemon: enqueue wake: %v", err)
 		d.procMu.Unlock()
-		return
+		return false, err
 	}
 	if ev.EventID != "" {
 		if d.reactionEvents == nil {
@@ -510,9 +534,17 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 		}
 		d.reactionEvents[ev.EventID] = struct{}{}
 		d.reactionEventOrder = append(d.reactionEventOrder, ev.EventID)
+	} else if ev.Handled != nil {
+		d.advanceCursor(ctx, ev)
 	}
 	d.procMu.Unlock()
-	d.flushQueue(ctx)
+	return true, nil
+}
+
+func (d *daemon) advanceCursor(ctx context.Context, ev LinkEvent) {
+	if err := d.store.SetCursor(ctx, ev.RoomID, ev.Cursor); err != nil {
+		log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
+	}
 }
 
 // isPeer reports whether userID names a peer bot in the config's peers
@@ -545,7 +577,7 @@ func (d *daemon) subscribeOwnThread(ctx context.Context, roomID, threadID string
 // The reply target's author is pre-resolved by the caller (outside
 // procMu); the HistoryLookup returns that value without touching the
 // network. It reports whether a wake was enqueued (a flush is owed).
-func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author string, authorOK bool, authorErr error) bool {
+func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author string, authorOK bool, authorErr error) (bool, error) {
 	msg := ev.Msg
 	watches := d.roomWatches(ctx, msg.RoomID)
 	var resident []store.Watch
@@ -570,25 +602,25 @@ func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author 
 		Clock:      d.clock,
 	})
 	if !dec.Wake {
-		return false
+		return false, nil
 	}
 	env := d.cfg.senderEnvelope(BuildEnvelope(dec, msg), msg.From, ev.FromBot, ev.Trust)
 	env.ImageURL = ev.ImageURL
 	payload, err := encodePayload(env)
 	if err != nil {
 		log.Printf("daemon: encode wake: %v", err)
-		return false
+		return false, err
 	}
 	if _, err := d.store.EnqueueWake(ctx, store.Wake{Agent: d.cfg.Agent, Payload: payload}, d.now()); err != nil {
 		log.Printf("daemon: enqueue wake: %v", err)
-		return false
+		return false, err
 	}
 	for _, id := range dec.RemoveWatchIDs {
 		if err := d.store.DeleteWatch(ctx, id); err != nil {
 			log.Printf("daemon: delete watch %s: %v", id, err)
 		}
 	}
-	return true
+	return true, nil
 }
 
 // flushQueue delivers and removes every queued wake for this agent.

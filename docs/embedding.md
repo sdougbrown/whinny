@@ -28,6 +28,8 @@ Here `myProvider` is your `transport.Provider`; import `whinny`, `transport`, an
 
 The manifest exposes the union of tool environment variables declared by linked providers. Existing defaults and `manifest --shared` behavior are unchanged: `--shared` exposes watch callback registration for trusted shared-mode callers. Do not put daemon-only credentials in `ToolEnv`.
 
+For at-least-once inbound delivery, set `transport.LinkEvent.Handled` on live and replayed events. Acknowledge upstream only on `Handled(nil)`: the daemon stored the resident wake or decided none was needed. On error, retry before sending later events in that room. The room cursor deduplicates redelivery; a failed cursor write can cause duplicates but does not invalidate a stored wake. Shared mode has no durable queue: `Handled(nil)` means all matching callbacks were dispatched, not that they succeeded.
+
 ## Reuse the pieces in a server
 
 Use `transport/slack.New()` to obtain the built-in provider, resolve its inputs, and open a transport. Your server owns connection lifecycle and event handling. Call `wake.Evaluate` with the message, identity, watches, and any optional history, classifier, gate, and clock inputs your policy needs. Use the decision to deliver the wake and remove the watches listed in `RemoveWatchIDs`. Evaluation does not send a reply.
