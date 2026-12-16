@@ -439,14 +439,12 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 		if !ev.Unordered {
 			return hits, false, nil
 		}
-		// Serialize unordered dispatch through the seen write so replay cannot race it.
-		for _, h := range hits {
-			d.deliverShared(ctx, h)
-		}
+		// Record the event as seen under procMu so a replay cannot race it, then
+		// let the caller dispatch after unlocking, like the ordered path.
 		if err := d.store.CommitUnordered(ctx, ev.EventID, ev.RoomID, nil, nil, nil, d.now()); err != nil {
 			log.Printf("daemon: mark seen %s: %v", ev.EventID, err)
 		}
-		return nil, false, nil
+		return hits, false, nil
 	}
 	flush, err = d.handleResidentLocked(ctx, ev, watches, author, authorOK, authorErr)
 	return nil, flush, err

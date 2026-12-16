@@ -170,3 +170,38 @@ func TestUnorderedSeenSkipsAuthorLookup(t *testing.T) {
 		t.Fatalf("redelivered event made %d history calls", link.replays)
 	}
 }
+
+func TestUnorderedSharedDispatchOutsideLock(t *testing.T) {
+	ctx := t.Context()
+	d, path := testDaemon(t)
+	d.cfg.Mode = ModeShared
+	once := false
+	if _, err := d.store.AddWatch(ctx, store.Watch{RoomID: "r1", Owner: d.cfg.Agent, Kind: "pattern", Pattern: "hi", Once: &once}, 60, d.now()); err != nil {
+		t.Fatal(err)
+	}
+	started := path + ".started"
+	script := path + ".sh"
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+started+"\nsleep 2\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.store.SetMeta(ctx, MetaDeliveryPrefix+d.cfg.Agent, script); err != nil {
+		t.Fatal(err)
+	}
+	ev := msgEvent("r1", "doug", "hi", 10)
+	ev.EventID, ev.Unordered = "a", true
+	done := make(chan struct{})
+	go func() { d.handleEvent(ctx, ev, true); close(done) }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("callback never started")
+		}
+	}
+	if !d.procMu.TryLock() {
+		t.Fatal("owner callback ran while holding procMu")
+	}
+	d.procMu.Unlock()
+	<-done
+}

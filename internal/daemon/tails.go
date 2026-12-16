@@ -64,8 +64,17 @@ func (d *daemon) activeTails(ctx context.Context) ([]transport.Tail, error) {
 	}
 	now := d.now().Unix()
 	tails := make([]transport.Tail, 0, len(ws))
+	eligible := map[string]bool{}
 	for _, w := range ws {
-		if w.ExpiresAt <= now || !d.eligibleWatch(ctx, w) {
+		if w.ExpiresAt <= now {
+			continue
+		}
+		ok, seen := eligible[w.Owner]
+		if !seen {
+			ok = d.eligibleWatch(ctx, w)
+			eligible[w.Owner] = ok
+		}
+		if !ok {
 			continue
 		}
 		tail := transport.Tail{RoomID: w.RoomID}
