@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -290,10 +291,13 @@ func (d *daemon) catchUp(ctx context.Context) {
 }
 
 func (d *daemon) wakePeers(ev LinkEvent) wake.Peers {
-	if ev.Trust == transport.TrustBot {
-		return wake.Peers{ev.Msg.From.UserID: {IsBot: true}}
+	if ev.Trust != transport.TrustBot {
+		return d.cfg.Peers
 	}
-	return d.cfg.Peers
+	peers := make(wake.Peers, len(d.cfg.Peers)+1)
+	maps.Copy(peers, d.cfg.Peers)
+	peers[ev.Msg.From.UserID] = wake.Peer{IsBot: true}
+	return peers
 }
 
 // handleEvent processes one inbound event. Two-phase resolution: the

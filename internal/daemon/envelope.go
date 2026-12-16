@@ -137,6 +137,7 @@ func (c Config) reactionEnvelope(rec transport.ReactionsRecord, supplied ...stri
 	for _, set := range rec.Reactions[1:] {
 		if set.From.UserID != first.UserID {
 			c.Owner = ""
+			supplied = nil
 			break
 		}
 	}

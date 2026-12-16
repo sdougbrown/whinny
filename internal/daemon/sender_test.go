@@ -117,6 +117,10 @@ func TestReactionSenderMetadataMixed(t *testing.T) {
 	if env.From != "owner" || !strings.Contains(env.Text, `name=Owner trust=other`) {
 		t.Fatalf("mixed reaction = %+v", env)
 	}
+	env = cfg.reactionEnvelope(rec, transport.TrustOwner)
+	if env.From != "owner" || !strings.Contains(env.Text, `name=Owner trust=other`) {
+		t.Fatalf("mixed reaction with supplied owner trust = %+v", env)
+	}
 	rec.Reactions = rec.Reactions[:1]
 	env = cfg.reactionEnvelope(rec)
 	if env.From != "owner" || !strings.Contains(env.Text, `name=Owner trust=owner`) {
