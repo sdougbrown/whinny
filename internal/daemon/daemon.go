@@ -401,9 +401,9 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 	// live loop and the catch-up goroutine. The cursor is the
 	// transport's monotonic position (apron log_id, Slack ts in
 	// microseconds), so one per-room cursor suffices.
-	cursor, err := d.store.GetCursor(ctx, ev.RoomID)
-	if err != nil {
-		log.Printf("daemon: get cursor %s: %v", ev.RoomID, err)
+	cursor, getErr := d.store.GetCursor(ctx, ev.RoomID)
+	if getErr != nil {
+		log.Printf("daemon: get cursor %s: %v", ev.RoomID, getErr)
 	} else if ev.Cursor <= cursor {
 		return nil, false, nil
 	}
