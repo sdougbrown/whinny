@@ -22,7 +22,11 @@ func (s *Store) EnqueueWake(ctx context.Context, w Wake, now time.Time) (int64, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.ExecContext(ctx,
+	return enqueueWake(ctx, s.db, w)
+}
+
+func enqueueWake(ctx context.Context, db executor, w Wake) (int64, error) {
+	res, err := db.ExecContext(ctx,
 		`INSERT INTO wake_queue (agent, payload, created_at) VALUES (?, ?, ?)`,
 		w.Agent, w.Payload, w.CreatedAt)
 	if err != nil {

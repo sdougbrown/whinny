@@ -2,6 +2,9 @@ package transport
 
 import (
 	"context"
+	"errors"
+
+	"github.com/sdougbrown/whinny/internal/store"
 	"github.com/sdougbrown/whinny/wake"
 )
 
@@ -9,6 +12,27 @@ import (
 // policy treats app mentions and normal messages alike, so both arrive
 // as messages.
 const KindMessage = "message"
+
+const MaxWatchTTLSeconds = store.MaxTTLSeconds
+
+// ErrInvalidEvent identifies an unordered message missing its event ID.
+var ErrInvalidEvent = errors.New("transport: unordered message requires EventID")
+
+// Tail follows a whole room (Room) or a single thread (ThreadID).
+type Tail struct {
+	RoomID, ThreadID string
+	Room             bool
+}
+
+// TailObserver replaces the link's entire set of followed conversations.
+type TailObserver interface {
+	SetTails(ctx context.Context, tails []Tail) error
+}
+
+// ThreadPolicy configures automatic watches on the bot's own posts.
+type ThreadPolicy interface {
+	OwnThreadWatch() (persistent bool, ttlSeconds int, onRoot bool)
+}
 
 // KindReaction is the LinkEvent kind for an inbound reaction-set push
 // on a message. Msg carries the reacted-to message's id with an empty
@@ -46,6 +70,12 @@ type LinkEvent struct {
 	Cursor int64
 	// EventID identifies live events outside the room cursor domain.
 	EventID string
+	// Wake supplies an authoritative wake kind in resident mode.
+	Wake string
+	// WatchOnly skips local mention, reply and ambient triggers.
+	WatchOnly bool
+	// Unordered deduplicates messages by EventID instead of Cursor.
+	Unordered bool
 	// ReactionAuthorID is the reacted-to message's author, when supplied.
 	ReactionAuthorID string
 	FromBot          bool

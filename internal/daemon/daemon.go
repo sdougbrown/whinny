@@ -57,6 +57,7 @@ type Deps struct {
 // daemon is the run-loop state: one connected link, one store, one
 // deliverer.
 type daemon struct {
+	tailChanges        chan struct{}
 	cfg                Config
 	store              *store.Store
 	link               Link
@@ -75,10 +76,9 @@ type daemon struct {
 	// procMu serializes record handling between the live loop and the
 	// reconnect catch-up goroutine: the cursor dedupe is check-then-act
 	// (GetCursor then SetCursor, with no store-side lock spanning both),
-	// so an unlocked overlap lets one message evaluate twice. Held only
-	// across the dedupe check, evaluation, and enqueue; delivery (the
-	// queue flush and shared callbacks) runs after the lock is released
-	// so a slow deliverer cannot stall live processing or catch-up.
+	// so an unlocked overlap lets one message evaluate twice. Queue flushes and ordered callbacks
+	// run outside the lock. Unordered shared dispatch stays serialized
+	// until its event ID is recorded.
 	// Deliver must not re-enter handleEvent.
 	procMu sync.Mutex
 }
@@ -167,6 +167,14 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}
 	log.Printf("daemon: connected to %s", cfg.Transport)
 	d.hist = newHistoryCache(d.link)
+	if observer, ok := d.link.(transport.TailObserver); ok {
+		d.tailChanges = make(chan struct{}, 1)
+		child, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		poll := newTicker(TailPollInterval)
+		go func() { defer close(done); d.reportTails(child, observer, poll) }()
+		defer func() { cancel(); <-done }()
+	}
 	// A delete tombstone carries no body to evaluate, but its author is
 	// recorded so a later reply to the deleted message resolves; the
 	// adapter forwards tombstones to this callback. Slack's
@@ -345,19 +353,20 @@ func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) 
 }
 
 func (d *daemon) handleMessage(ctx context.Context, ev LinkEvent, subscribe bool) (bool, error) {
-	// Pre-resolve the reply target's author outside procMu (see the
-	// comment above), only when the resident evaluation will need it:
-	// resident mode (a shared daemon never wakes on replies), a
-	// non-self sender (a self-post never wakes via reply), and a
-	// message past the room cursor (a duplicate is skipped by the
-	// check-then-act under procMu; the cursor only moves forward, so
-	// a message at or below it now is one at or below it then).
+	if ev.Unordered && ev.EventID == "" {
+		return false, transport.ErrInvalidEvent
+	}
+	// Resolve outside procMu only when the local reply trigger is enabled.
 	var author string
 	var authorOK bool
 	var authorErr error
-	if d.cfg.Mode == ModeResident && ev.Msg.ReplyTo != "" && ev.Msg.From.UserID != d.cfg.Self.UserID {
-		cursor, err := d.store.GetCursor(ctx, ev.RoomID)
-		if err != nil || ev.Cursor > cursor {
+	if d.cfg.Mode == ModeResident && !ev.WatchOnly && !validWake(ev.Wake) && ev.Msg.ReplyTo != "" && ev.Msg.From.UserID != d.cfg.Self.UserID {
+		lookup := ev.Unordered
+		if !lookup {
+			cursor, err := d.store.GetCursor(ctx, ev.RoomID)
+			lookup = err != nil || ev.Cursor > cursor
+		}
+		if lookup {
 			author, authorOK, authorErr = d.lookupAuthor(ctx, ev.RoomID, ev.Msg.ReplyTo)
 		}
 	}
@@ -370,15 +379,16 @@ func (d *daemon) handleMessage(ctx context.Context, ev LinkEvent, subscribe bool
 	return flush, err
 }
 
-// processEvent runs one event's cursor check-then-act dedupe,
-// evaluation, and enqueue; it must be called with procMu held. The
-// reply target's author is pre-resolved by the caller (outside
-// procMu); processEvent passes it to the evaluation. It returns the
-// shared-mode deliveries owed (the caller delivers them after
-// releasing procMu) and whether a queue flush is owed (a resident wake
-// was enqueued).
+// processEvent deduplicates and evaluates under procMu. The caller handles
+// any remaining deliveries or queue flush after releasing the lock.
 func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool, author string, authorOK bool, authorErr error) (deliveries []sharedHit, flush bool, err error) {
 	m := ev.Msg
+	if ev.Unordered {
+		seen, err := d.store.Seen(ctx, ev.EventID)
+		if err != nil || seen {
+			return nil, false, err
+		}
+	}
 	if d.observeReply != nil && m.ReplyTo != "" && m.From.UserID != d.cfg.Self.UserID &&
 		!ev.FromBot && !ev.LiveEdit && !d.isPeer(m.From.UserID) && m.From.UserID != "" && !strings.HasPrefix(m.From.UserID, "bot:") {
 		key := [2]string{ev.RoomID, m.MessageID}
@@ -395,43 +405,46 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 			d.observeReply(ev)
 		}
 	}
-	// Dedupe against the room cursor: a replayed event (catch-up) or a
-	// duplicate push at or below the cursor is already evaluated. The
-	// SetCursor max-upsert below advances the dedup line for both the
-	// live loop and the catch-up goroutine. The cursor is the
-	// transport's monotonic position (apron log_id, Slack ts in
-	// microseconds), so one per-room cursor suffices.
-	cursor, getErr := d.store.GetCursor(ctx, ev.RoomID)
-	if getErr != nil {
-		log.Printf("daemon: get cursor %s: %v", ev.RoomID, getErr)
-	} else if ev.Cursor <= cursor {
-		return nil, false, nil
+	if !ev.Unordered {
+		cursor, getErr := d.store.GetCursor(ctx, ev.RoomID)
+		if getErr != nil {
+			log.Printf("daemon: get cursor %s: %v", ev.RoomID, getErr)
+		} else if ev.Cursor <= cursor {
+			return nil, false, nil
+		}
+		if ev.Handled == nil {
+			d.advanceCursor(ctx, ev)
+		} else {
+			defer func() {
+				if err == nil {
+					d.advanceCursor(ctx, ev)
+				}
+			}()
+		}
 	}
-	// Feed the reply-author cache as events stream past, so a later
-	// reply to this message resolves without a History call.
 	d.hist.feed(m.MessageID, ev.RoomID, m.From.UserID)
-	// An opted-in transport must be able to retry a failed enqueue.
-	if ev.Handled == nil {
-		d.advanceCursor(ctx, ev)
-	} else {
-		defer func() {
-			if err == nil {
-				d.advanceCursor(ctx, ev)
-			}
-		}()
-	}
-	// The bot's own posts arm thread subscriptions and are never
-	// evaluated against the policy: no self-wake loops.
 	if m.From.UserID == d.cfg.Self.UserID {
-		if subscribe && m.ReplyTo != "" {
-			d.subscribeOwnThread(ctx, ev.RoomID, m.ReplyTo)
+		return nil, false, d.subscribeOwnThread(ctx, ev, subscribe)
+	}
+	watches, err := d.roomWatches(ctx, ev)
+	if err != nil {
+		return nil, false, err
+	}
+	if d.cfg.Mode == ModeShared {
+		hits := d.handleSharedLocked(ctx, ev, watches)
+		if !ev.Unordered {
+			return hits, false, nil
+		}
+		// Serialize unordered dispatch through the seen write so replay cannot race it.
+		for _, h := range hits {
+			d.deliverShared(ctx, h)
+		}
+		if err := d.store.CommitUnordered(ctx, ev.EventID, ev.RoomID, nil, nil, nil, d.now()); err != nil {
+			log.Printf("daemon: mark seen %s: %v", ev.EventID, err)
 		}
 		return nil, false, nil
 	}
-	if d.cfg.Mode == ModeShared {
-		return d.handleSharedLocked(ctx, ev), false, nil
-	}
-	flush, err = d.handleResidentLocked(ctx, ev, author, authorOK, authorErr)
+	flush, err = d.handleResidentLocked(ctx, ev, watches, author, authorOK, authorErr)
 	return nil, flush, err
 }
 
@@ -553,21 +566,50 @@ func (d *daemon) isPeer(userID string) bool {
 	return wake.IsBot(d.cfg.Peers, userID)
 }
 
-// subscribeOwnThread arms a subscription watch on the thread the bot
-// just posted to: thread posts anchor at the parent message, so the
-// event's ReplyTo is the thread root. Owner is this daemon's agent;
-// TTL is one day.
-func (d *daemon) subscribeOwnThread(ctx context.Context, roomID, threadID string) {
-	_, err := d.store.AddWatch(ctx, store.Watch{
-		RoomID:   roomID,
-		Owner:    d.cfg.Agent,
-		Kind:     watch.KindSubscription,
-		ThreadID: threadID,
-		Note:     "my thread post",
-	}, DefaultSubscribeTTL, d.now())
-	if err != nil {
-		log.Printf("daemon: subscribe own thread: %v", err)
+// Self-posts never wake the bot, even when the transport supplies a trigger.
+func (d *daemon) subscribeOwnThread(ctx context.Context, ev LinkEvent, subscribe bool) error {
+	now := d.now()
+	var follow *store.Watch
+	if subscribe {
+		thread := ev.Msg.ReplyTo
+		ttl := DefaultSubscribeTTL
+		var once *bool
+		if policy, ok := d.link.(transport.ThreadPolicy); ok {
+			persistent, seconds, onRoot := policy.OwnThreadWatch()
+			once = new(!persistent)
+			if seconds > 0 {
+				ttl = min(seconds, store.MaxTTLSeconds)
+			}
+			if thread == "" && onRoot {
+				thread = ev.Msg.MessageID
+			}
+		}
+		if thread != "" {
+			follow = &store.Watch{RoomID: ev.RoomID, Owner: d.cfg.Agent, Kind: watch.KindSubscription, ThreadID: thread, Note: "my thread post", Once: once, ExpiresAt: now.Unix() + int64(ttl)}
+		}
 	}
+	var err error
+	if ev.Unordered {
+		err = d.store.CommitUnordered(ctx, ev.EventID, ev.RoomID, nil, nil, follow, now)
+	} else if follow != nil {
+		err = d.store.Subscribe(ctx, *follow, now)
+		if err != nil {
+			log.Printf("daemon: subscribe own thread: %v", err)
+			return nil
+		}
+	}
+	if err == nil && follow != nil {
+		d.notifyTails()
+	}
+	return err
+}
+
+func validWake(kind string) bool {
+	switch wake.Kind(kind) {
+	case wake.KindMention, wake.KindReply, wake.KindWatch, wake.KindAmbient:
+		return true
+	}
+	return false
 }
 
 // handleResidentLocked runs the full policy for one message and, on a
@@ -577,16 +619,9 @@ func (d *daemon) subscribeOwnThread(ctx context.Context, roomID, threadID string
 // The reply target's author is pre-resolved by the caller (outside
 // procMu); the HistoryLookup returns that value without touching the
 // network. It reports whether a wake was enqueued (a flush is owed).
-func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author string, authorOK bool, authorErr error) (bool, error) {
+func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, resident []store.Watch, author string, authorOK bool, authorErr error) (bool, error) {
 	msg := ev.Msg
-	watches := d.roomWatches(ctx, msg.RoomID)
-	var resident []store.Watch
-	for _, w := range watches {
-		if d.ownsWatch(w.Owner) {
-			resident = append(resident, w)
-		}
-	}
-	dec := wake.Evaluate(ctx, wake.In{
+	in := wake.In{
 		Msg:     msg,
 		Self:    d.cfg.Self,
 		Peers:   d.wakePeers(ev),
@@ -600,8 +635,26 @@ func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author 
 		Classifier: d.class,
 		Gate:       d.gate,
 		Clock:      d.clock,
-	})
+	}
+	var dec wake.Decision
+	if validWake(ev.Wake) {
+		dec = wake.EvaluateWatches(ctx, in)
+		dec.Wake = true
+		dec.Kind = wake.Kind(ev.Wake)
+	} else {
+		if ev.Wake != "" {
+			log.Printf("daemon: unknown wake kind %q", ev.Wake)
+		}
+		if ev.WatchOnly {
+			dec = wake.EvaluateWatches(ctx, in)
+		} else {
+			dec = wake.Evaluate(ctx, in)
+		}
+	}
 	if !dec.Wake {
+		if ev.Unordered {
+			return false, d.store.CommitUnordered(ctx, ev.EventID, ev.RoomID, nil, nil, nil, d.now())
+		}
 		return false, nil
 	}
 	env := d.cfg.senderEnvelope(BuildEnvelope(dec, msg), msg.From, ev.FromBot, ev.Trust)
@@ -611,13 +664,26 @@ func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author 
 		log.Printf("daemon: encode wake: %v", err)
 		return false, err
 	}
-	if _, err := d.store.EnqueueWake(ctx, store.Wake{Agent: d.cfg.Agent, Payload: payload}, d.now()); err != nil {
+	queued := store.Wake{Agent: d.cfg.Agent, Payload: payload}
+	if ev.Unordered {
+		err := d.store.CommitUnordered(ctx, ev.EventID, ev.RoomID, &queued, dec.RemoveWatchIDs, nil, d.now())
+		if err != nil {
+			return false, err
+		}
+		if len(dec.RemoveWatchIDs) > 0 {
+			d.notifyTails()
+		}
+		return true, nil
+	}
+	if _, err := d.store.EnqueueWake(ctx, queued, d.now()); err != nil {
 		log.Printf("daemon: enqueue wake: %v", err)
 		return false, err
 	}
 	for _, id := range dec.RemoveWatchIDs {
 		if err := d.store.DeleteWatch(ctx, id); err != nil {
 			log.Printf("daemon: delete watch %s: %v", id, err)
+		} else {
+			d.notifyTails()
 		}
 	}
 	return true, nil
@@ -681,24 +747,15 @@ type sharedHit struct {
 	cmd   []string
 }
 
-// handleSharedLocked evaluates the shared policy for one message and
-// returns the watch hits owed a delivery; the caller delivers them
-// after releasing procMu so a slow callback cannot stall live
-// processing. It must be called with procMu held. No mention/reply/
-// ambient evaluation, no durable queue: a delivery failure is logged
-// and dropped, because the transient run the wake belonged to may be
-// gone. Only watches whose owner has a delivery callback are evaluated:
-// a resident-owned watch has no callback and must not be fired (or its
-// once-watch consumed) by a shared daemon.
-func (d *daemon) handleSharedLocked(ctx context.Context, ev LinkEvent) []sharedHit {
+// handleSharedLocked preserves the local mention short-circuit unless
+// the transport supplies a trigger or requests watch-only evaluation.
+func (d *daemon) handleSharedLocked(ctx context.Context, ev LinkEvent, watches []store.Watch) []sharedHit {
 	msg := ev.Msg
-	var watches []store.Watch
-	for _, w := range d.roomWatches(ctx, msg.RoomID) {
-		if len(d.ownerCommand(ctx, w.Owner)) > 0 {
-			watches = append(watches, w)
-		}
+	evaluate := wake.Evaluate
+	if ev.Wake != "" || ev.WatchOnly {
+		evaluate = wake.EvaluateWatches
 	}
-	dec := wake.Evaluate(ctx, wake.In{
+	dec := evaluate(ctx, wake.In{
 		Msg:     msg,
 		Self:    d.cfg.Self,
 		Peers:   d.wakePeers(ev),
@@ -722,6 +779,8 @@ func (d *daemon) handleSharedLocked(ctx context.Context, ev LinkEvent) []sharedH
 	for _, id := range dec.RemoveWatchIDs {
 		if err := d.store.DeleteWatch(ctx, id); err != nil {
 			log.Printf("daemon: delete watch %s: %v", id, err)
+		} else {
+			d.notifyTails()
 		}
 	}
 	return out
@@ -753,6 +812,13 @@ func (d *daemon) ownerCommand(ctx context.Context, owner string) []string {
 	return SplitCommand(v)
 }
 
+func (d *daemon) eligibleWatch(ctx context.Context, w store.Watch) bool {
+	if d.cfg.Mode == ModeShared {
+		return len(d.ownerCommand(ctx, w.Owner)) > 0
+	}
+	return d.ownsWatch(w.Owner)
+}
+
 // ownsWatch reports whether this resident daemon should act on a watch
 // with owner: watch.DefaultOwner (the default) and the daemon's own
 // agent are kept; anything else belongs to a shared-mode transient with
@@ -770,13 +836,16 @@ func (d *daemon) ownsWatch(owner string) bool {
 // path), and a failed delivery keeps the watch so the expiry re-fires
 // on the next sweep instead of being lost.
 func (d *daemon) expireDue(ctx context.Context) {
+	if err := d.store.PruneSeen(ctx, d.now()); err != nil {
+		log.Printf("daemon: prune seen: %v", err)
+	}
 	due, err := d.store.DueWatches(ctx, d.now())
 	if err != nil {
 		log.Printf("daemon: list due watches: %v", err)
 		return
 	}
 	for _, w := range due {
-		if d.cfg.Mode == ModeResident && !d.ownsWatch(w.Owner) {
+		if !d.eligibleWatch(ctx, w) {
 			continue
 		}
 		env := ExpiryEnvelope(w)
@@ -807,18 +876,29 @@ func (d *daemon) expireDue(ctx context.Context) {
 		}
 		if err := d.store.DeleteWatch(ctx, w.ID); err != nil {
 			log.Printf("daemon: delete expired watch %s: %v", w.ID, err)
+		} else {
+			d.notifyTails()
 		}
 	}
 }
 
 // roomWatches lists the store's unexpired watches for one room.
-func (d *daemon) roomWatches(ctx context.Context, roomID string) []store.Watch {
-	ws, err := d.store.WatchesForRoom(ctx, roomID, d.now())
+func (d *daemon) roomWatches(ctx context.Context, ev LinkEvent) ([]store.Watch, error) {
+	ws, err := d.store.WatchesForRoom(ctx, ev.Msg.RoomID, d.now())
 	if err != nil {
-		log.Printf("daemon: list watches for %s: %v", roomID, err)
-		return nil
+		if ev.Unordered {
+			return nil, err
+		}
+		log.Printf("daemon: list watches for %s: %v", ev.Msg.RoomID, err)
+		return nil, nil
 	}
-	return ws
+	eligible := ws[:0]
+	for _, w := range ws {
+		if d.eligibleWatch(ctx, w) {
+			eligible = append(eligible, w)
+		}
+	}
+	return eligible, nil
 }
 
 // encodePayload marshals an envelope for the wake queue so a drained

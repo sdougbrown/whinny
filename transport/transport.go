@@ -3,15 +3,21 @@ package transport
 
 import t "github.com/sdougbrown/whinny/internal/transport"
 
+var ErrInvalidEvent = t.ErrInvalidEvent
+
 const (
-	KindMessage  = t.KindMessage
-	KindReaction = t.KindReaction
-	TrustOwner   = t.TrustOwner
-	TrustOther   = t.TrustOther
-	TrustBot     = t.TrustBot
+	MaxWatchTTLSeconds = t.MaxWatchTTLSeconds
+	KindMessage        = t.KindMessage
+	KindReaction       = t.KindReaction
+	TrustOwner         = t.TrustOwner
+	TrustOther         = t.TrustOther
+	TrustBot           = t.TrustBot
 )
 
 type (
+	Tail               = t.Tail
+	TailObserver       = t.TailObserver
+	ThreadPolicy       = t.ThreadPolicy
 	Transport          = t.Transport
 	Provider           = t.Provider
 	Open               = t.Open
