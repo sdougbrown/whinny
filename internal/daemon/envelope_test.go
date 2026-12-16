@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sdougbrown/whinny/wake"
 	"github.com/sdougbrown/whinny/internal/watch"
+	"github.com/sdougbrown/whinny/wake"
 )
 
 func TestBuildEnvelope(t *testing.T) {

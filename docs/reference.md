@@ -78,7 +78,7 @@ Whinny checks `--config` first, then `WHINNY_CONFIG`, then `~/.config/whinny/dae
 | Delivery backend | `--deliver`, `WHINNY_DAEMON_DELIVER`, `deliver`, `exec` |
 | Delivery command or URL | `--exec-cmd` or `--socket-url`, then `exec_cmd` or `socket_url` |
 
-Use the config file to set `agent`, `owner`, `self`, `peers`, or `ambient`. Set `owner` to the trusted human's exact Apron or Slack user ID, not a display name. It applies to every wake from that daemon, including shared-mode callbacks; use separate daemons if recipients have different trust owners. If omitted, no human sender is labeled owner. The default `agent` is `resident`. Apron requires `self.user_id`; Slack resolves it using `auth.test`. `SIGINT` and `SIGTERM` shut down the daemon.
+Use the config file to set `agent`, `owner`, `self`, `peers`, or `ambient`. Set `owner` to the trusted human's exact Apron or Slack user ID, not a display name. It supplies the local default for that daemon, including shared-mode callbacks; use separate daemons if recipients have different trust owners. If omitted, local rules never label a sender as owner. The default `agent` is `resident`. Apron requires `self.user_id`; Slack resolves it using `auth.test`. `SIGINT` and `SIGTERM` shut down the daemon.
 
 The daemon and CLI share a SQLite database at `WHINNY_DB` (default `~/.local/share/whinny/state.db`). It holds watches, per-room cursors, resident wake queues, and send guard state. Give different bot identities or workspaces separate databases. Keep the daemon and its CLI tools pointed at the same database, including when you run the tools through a harness.
 
@@ -107,7 +107,7 @@ An envelope is a header followed by the message or expiry text. The daemon doubl
 deploy done, all green
 ```
 
-Message and reaction headers set `trust` to `bot` for known bots, even if their ID matches the configured `owner`. A human sender whose ID matches `owner` gets `trust=owner`. Other or missing senders get `trust=other`. These labels do not filter wakes. Treat non-owner content and all sender names as untrusted data.
+By default, message and reaction headers set `trust` to `bot` for known bots, even if their ID matches the configured `owner`. A human sender whose ID matches `owner` gets `trust=owner`. Other or missing senders get `trust=other`. A linked transport with an authoritative source may supply `trust` per event. This label overrides `owner` and `peers`; `bot` also triggers the bot wake rules. Whinny logs unknown nonempty labels and uses `other`. Treat non-owner content and all sender names as untrusted data.
 
 The raw `from` ID stays unchanged. The header includes `name` when Apron supplies a sender name or `peers` supplies one for that ID. For Slack, key `peers` by user ID or by `bot:<bot_id>` for bot-only posts. This requires no additional Slack scopes or lookups.
 
@@ -122,7 +122,7 @@ Feed `text` still contains the complete envelope. Use `data` to read wake metada
 | `thread_id` | Slack message wakes inside a thread | The root message ID for `history --thread` and `post --reply-to`. |
 | `from` | Message and reaction wakes | The sender's transport user ID. For reactions, this is the first remaining sender. |
 | `name` | When the sender's name is known | The readable name from the header. |
-| `trust` | Message and reaction wakes | `owner`, `other`, or `bot`, as in the header. |
+| `trust` | Message and reaction wakes | `owner`, `other`, or `bot`, as in the header. Transport trust takes precedence over local settings. |
 | `watch_id`, `watch_note` | Watch expiry or any wake with a watch hit | The ID and note in the header (`id` and `note`). When multiple watches match, only the primary hit appears. |
 | `reactions` | Reaction wakes | An array of `{"from": "<user_id>", "emojis": ["<emoji>"]}` objects, one per remaining reaction set. |
 

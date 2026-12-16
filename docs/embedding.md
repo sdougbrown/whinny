@@ -6,6 +6,8 @@ The Go library is experimental and may change without a deprecation period.
 
 ## Compose a CLI and daemon
 
+Set `transport.LinkEvent.Trust` only when the transport has an authoritative source for sender trust. For each message or reaction, `transport.TrustOwner`, `transport.TrustOther`, or `transport.TrustBot` overrides the `owner` and `peers` settings for the wake label. `TrustBot` also applies bot wake rules without requiring `FromBot`. Leave `Trust` empty for local derivation. Unknown values are logged and treated as `other`.
+
 Provide a `transport.Provider` for each linked transport. Its `Open` function returns a `transport.Transport`; `Resolve` can turn environment variables and flags into transport settings. Set `ToolEnv` to the environment variable names needed by CLI tools, not daemon-only credentials. The built-in Slack provider, for example, lists `SLACK_BOT_TOKEN` but not the daemon's `SLACK_APP_TOKEN`.
 
 ```go

@@ -289,6 +289,13 @@ func (d *daemon) catchUp(ctx context.Context) {
 	}
 }
 
+func (d *daemon) wakePeers(ev LinkEvent) wake.Peers {
+	if ev.Trust == transport.TrustBot {
+		return wake.Peers{ev.Msg.From.UserID: {IsBot: true}}
+	}
+	return d.cfg.Peers
+}
+
 // handleEvent processes one inbound event. Two-phase resolution: the
 // reply-author lookup (a network call with a bounded retry) runs
 // outside procMu — holding the lock across it would stall the live
@@ -301,6 +308,14 @@ func (d *daemon) catchUp(ctx context.Context) {
 // queue flush and shared callbacks) runs after the lock is released so
 // a slow deliverer cannot stall live processing or catch-up.
 func (d *daemon) handleEvent(ctx context.Context, ev LinkEvent, subscribe bool) {
+	switch ev.Trust {
+	case "", transport.TrustOwner, transport.TrustOther:
+	case transport.TrustBot:
+		ev.FromBot = true
+	default:
+		log.Printf("daemon: unknown sender trust %q, using other", ev.Trust)
+		ev.Trust = transport.TrustOther
+	}
 	if ev.Kind == KindReaction {
 		d.handleReaction(ctx, ev)
 		return
@@ -387,9 +402,9 @@ func (d *daemon) processEvent(ctx context.Context, ev LinkEvent, subscribe bool,
 		return nil, false
 	}
 	if d.cfg.Mode == ModeShared {
-		return d.handleSharedLocked(ctx, m, ev.ImageURL, ev.FromBot), false
+		return d.handleSharedLocked(ctx, ev), false
 	}
-	return nil, d.handleResidentLocked(ctx, m, ev.ImageURL, ev.FromBot, author, authorOK, authorErr)
+	return nil, d.handleResidentLocked(ctx, ev, author, authorOK, authorErr)
 }
 
 // handleReaction wakes for a human reaction on the bot's own message.
@@ -466,7 +481,7 @@ func (d *daemon) handleReaction(ctx context.Context, ev LinkEvent) {
 			log.Printf("daemon: set cursor %s: %v", ev.RoomID, err)
 		}
 	}
-	payload, err := encodePayload(d.cfg.reactionEnvelope(rec))
+	payload, err := encodePayload(d.cfg.reactionEnvelope(rec, ev.Trust))
 	if err != nil {
 		log.Printf("daemon: encode wake: %v", err)
 		d.procMu.Unlock()
@@ -522,9 +537,9 @@ func (d *daemon) subscribeOwnThread(ctx context.Context, roomID, threadID string
 // The reply target's author is pre-resolved by the caller (outside
 // procMu); the HistoryLookup returns that value without touching the
 // network. It reports whether a wake was enqueued (a flush is owed).
-func (d *daemon) handleResidentLocked(ctx context.Context, m wake.Msg, imageURL string, fromBot bool, author string, authorOK bool, authorErr error) bool {
-	msg := m
-	watches := d.roomWatches(ctx, m.RoomID)
+func (d *daemon) handleResidentLocked(ctx context.Context, ev LinkEvent, author string, authorOK bool, authorErr error) bool {
+	msg := ev.Msg
+	watches := d.roomWatches(ctx, msg.RoomID)
 	var resident []store.Watch
 	for _, w := range watches {
 		if d.ownsWatch(w.Owner) {
@@ -534,7 +549,7 @@ func (d *daemon) handleResidentLocked(ctx context.Context, m wake.Msg, imageURL 
 	dec := wake.Evaluate(ctx, wake.In{
 		Msg:     msg,
 		Self:    d.cfg.Self,
-		Peers:   d.cfg.Peers,
+		Peers:   d.wakePeers(ev),
 		Watches: resident,
 		// The author was pre-resolved outside procMu (see
 		// handleEvent); this lookup returns that value without
@@ -549,8 +564,8 @@ func (d *daemon) handleResidentLocked(ctx context.Context, m wake.Msg, imageURL 
 	if !dec.Wake {
 		return false
 	}
-	env := d.cfg.senderEnvelope(BuildEnvelope(dec, msg), msg.From, fromBot)
-	env.ImageURL = imageURL
+	env := d.cfg.senderEnvelope(BuildEnvelope(dec, msg), msg.From, ev.FromBot, ev.Trust)
+	env.ImageURL = ev.ImageURL
 	payload, err := encodePayload(env)
 	if err != nil {
 		log.Printf("daemon: encode wake: %v", err)
@@ -635,10 +650,10 @@ type sharedHit struct {
 // gone. Only watches whose owner has a delivery callback are evaluated:
 // a resident-owned watch has no callback and must not be fired (or its
 // once-watch consumed) by a shared daemon.
-func (d *daemon) handleSharedLocked(ctx context.Context, m wake.Msg, imageURL string, fromBot bool) []sharedHit {
-	msg := m
+func (d *daemon) handleSharedLocked(ctx context.Context, ev LinkEvent) []sharedHit {
+	msg := ev.Msg
 	var watches []store.Watch
-	for _, w := range d.roomWatches(ctx, m.RoomID) {
+	for _, w := range d.roomWatches(ctx, msg.RoomID) {
 		if len(d.ownerCommand(ctx, w.Owner)) > 0 {
 			watches = append(watches, w)
 		}
@@ -646,7 +661,7 @@ func (d *daemon) handleSharedLocked(ctx context.Context, m wake.Msg, imageURL st
 	dec := wake.Evaluate(ctx, wake.In{
 		Msg:     msg,
 		Self:    d.cfg.Self,
-		Peers:   d.cfg.Peers,
+		Peers:   d.wakePeers(ev),
 		Watches: watches,
 		Clock:   d.clock,
 	})
@@ -660,8 +675,8 @@ func (d *daemon) handleSharedLocked(ctx context.Context, m wake.Msg, imageURL st
 			Reason:  hit.Note,
 			Watches: []wake.WatchHit{hit},
 		}
-		env := d.cfg.senderEnvelope(BuildEnvelope(hitDec, msg), msg.From, fromBot)
-		env.ImageURL = imageURL
+		env := d.cfg.senderEnvelope(BuildEnvelope(hitDec, msg), msg.From, ev.FromBot, ev.Trust)
+		env.ImageURL = ev.ImageURL
 		out = append(out, sharedHit{owner: hit.Owner, env: env, cmd: d.ownerCommand(ctx, hit.Owner)})
 	}
 	for _, id := range dec.RemoveWatchIDs {
