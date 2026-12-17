@@ -25,24 +25,29 @@ func (d *daemon) reportTails(ctx context.Context, observer transport.TailObserve
 	defer tick.Stop()
 	var confirmed, failed []transport.Tail
 	first, dirty := true, false
+	// The transport may still be establishing its Events subscription.
+	startupPolls := 2
 	for ctx.Err() == nil {
 		tails, err := d.activeTails(ctx)
 		if err != nil {
 			log.Printf("daemon: list tails: %v", err)
 		} else if first || dirty || !slices.Equal(confirmed, tails) {
-			if err := setTails(ctx, observer, tails); err != nil {
+			if err := setTails(ctx, observer, tails); err == nil {
+				confirmed, first, dirty = tails, false, false
+			} else if !first || startupPolls == 0 {
 				if !dirty || !slices.Equal(failed, tails) {
 					log.Printf("daemon: set tails: %v", err)
 				}
 				failed, dirty = tails, true
-			} else {
-				confirmed, first, dirty = tails, false, false
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C():
+			if startupPolls > 0 {
+				startupPolls--
+			}
 		case <-d.tailChanges:
 		}
 	}
