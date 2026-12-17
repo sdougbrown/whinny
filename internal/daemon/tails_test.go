@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"errors"
+	"log"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,7 +61,7 @@ func openState(t *testing.T) (*store.Store, string) {
 	return st, path
 }
 func TestReporter(t *testing.T) {
-	for _, name := range []string{"start", "emptyFirst", "cliAdd", "ownThread", "expiry", "unchanged", "errorRetries", "panicRetries", "revertAfterError", "cancelOnRunReturn", "eventsStartFails", "sharedEligibility"} {
+	for _, name := range []string{"start", "emptyFirst", "startupRecovers", "startupKeepsFailing", "cliAdd", "ownThread", "expiry", "unchanged", "errorRetries", "panicRetries", "revertAfterError", "cancelOnRunReturn", "eventsStartFails", "sharedEligibility"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
@@ -124,6 +126,32 @@ func TestReporter(t *testing.T) {
 				expect(first...)
 			}
 			switch name {
+			case "startupRecovers", "startupKeepsFailing":
+				var logs strings.Builder
+				previous := log.Writer()
+				defer log.SetOutput(previous)
+				log.SetOutput(&logs)
+				failure := errors.New("not_found")
+				link.result <- failure
+				poll.fire()
+				expect()
+				want := 0
+				if name == "startupKeepsFailing" {
+					want = 1
+					for range 3 {
+						link.result <- failure
+						poll.fire()
+						expect()
+					}
+				}
+				link.result <- nil
+				add(pattern)
+				poll.fire()
+				expect(room)
+				log.SetOutput(previous)
+				if got := strings.Count(logs.String(), "daemon: set tails: not_found"); got != want {
+					t.Fatalf("got %d startup errors, want %d: %s", got, want, &logs)
+				}
 			case "cliAdd", "errorRetries", "panicRetries", "revertAfterError":
 				link.result <- nil
 				id := add(pattern)
